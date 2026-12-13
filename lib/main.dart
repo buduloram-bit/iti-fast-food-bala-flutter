@@ -463,12 +463,18 @@ class _HomePageState extends State<HomePage> {
             height: 52,
             child: ElevatedButton(
               onPressed: totalItems > 0
-                  ? () {
-                      showMessage(
-                        '$totalItems Items | Total ₹$totalPrice',
-                      );
-                    }
-                  : null,
+    ? () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => CheckoutPage(
+              totalItems: totalItems,
+              totalPrice: totalPrice,
+            ),
+          ),
+        );
+      }
+    : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
