@@ -787,9 +787,18 @@ class _HomePageState extends State<HomePage> {
                         context,
                         MaterialPageRoute(
                           builder: (_) => CheckoutPage(
-                            totalItems: totalItems,
-                            totalPrice: totalPrice,
-                          ),
+  totalItems: totalItems,
+  totalPrice: totalPrice,
+  items: menuItems
+      .where((item) => (cart[item.id] ?? 0) > 0)
+      .map((item) => {
+            'id': item.id,
+            'name': item.name,
+            'price': item.price,
+            'quantity': cart[item.id]!,
+          })
+      .toList(),
+),
                         ),
                       );
                     }
@@ -797,7 +806,6 @@ class _HomePageState extends State<HomePage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
-              ),
               child: Text('ORDER ($totalItems Items) ₹$totalPrice'),
             ),
           ),
