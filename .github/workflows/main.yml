@@ -21,7 +21,7 @@ jobs:
           channel: stable
 
       - name: Create Android platform files
-        run: flutter create --platforms=android .
+        run: flutter create --platforms=android --org com.itifastfoodbala --project-name app .
 
       - name: Install dependencies
         run: flutter pub get
