@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'data/menu.dart';
 import 'checkout_page.dart';
+import 'owner_dashboard_page.dart';
+
 void main() {
   runApp(const MyApp());
 }
@@ -20,11 +22,6 @@ class MyApp extends StatelessWidget {
         colorScheme: ColorScheme.fromSeed(
           seedColor: Colors.red,
           primary: Colors.red,
-        ),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          elevation: 0,
         ),
       ),
       home: const LoginPage(),
@@ -53,17 +50,19 @@ class _LoginPageState extends State<LoginPage> {
   void login() {
     if (mobileController.text.trim().isEmpty ||
         passwordController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Mobile Number और Password भरें'),
-        ),
-      );
+      showMessage('Mobile Number और Password भरें');
       return;
     }
 
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const HomePage()),
+    );
+  }
+
+  void showMessage(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
     );
   }
 
@@ -90,12 +89,10 @@ class _LoginPageState extends State<LoginPage> {
                         'assets/images/app-icon-512.png',
                         width: 65,
                         height: 65,
-                        fit: BoxFit.contain,
                       ),
                       const SizedBox(height: 10),
                       const Text(
                         'ITI FAST FOOD BALA',
-                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 25,
                           fontWeight: FontWeight.bold,
@@ -142,16 +139,30 @@ class _LoginPageState extends State<LoginPage> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.red,
                             foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
                           ),
                           child: const Text(
-                            'LOGIN',
-                            style: TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                            ),
+                            'CUSTOMER LOGIN',
+                            style: TextStyle(fontSize: 17),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 15),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const OwnerLoginPage(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.admin_panel_settings),
+                          label: const Text('OWNER LOGIN'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.red,
                           ),
                         ),
                       ),
@@ -171,6 +182,98 @@ class _LoginPageState extends State<LoginPage> {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class OwnerLoginPage extends StatefulWidget {
+  const OwnerLoginPage({super.key});
+
+  @override
+  State<OwnerLoginPage> createState() => _OwnerLoginPageState();
+}
+
+class _OwnerLoginPageState extends State<OwnerLoginPage> {
+  final ownerIdController = TextEditingController();
+  final passwordController = TextEditingController();
+
+  @override
+  void dispose() {
+    ownerIdController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  void ownerLogin() {
+    if (ownerIdController.text.trim().isEmpty ||
+        passwordController.text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Owner ID और Password भरें'),
+        ),
+      );
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          'अभी Owner Account Verification नहीं जुड़ा है।',
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Owner Login'),
+        backgroundColor: Colors.red,
+        foregroundColor: Colors.white,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            const Icon(
+              Icons.admin_panel_settings,
+              size: 75,
+              color: Colors.red,
+            ),
+            const SizedBox(height: 25),
+            TextField(
+              controller: ownerIdController,
+              decoration: const InputDecoration(
+                labelText: 'Owner ID / Email',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 15),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Owner Password',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                onPressed: ownerLogin,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                ),
+                child: const Text('OWNER LOGIN'),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -220,14 +323,12 @@ class _HomePageState extends State<HomePage> {
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 60,
-        titleSpacing: 12,
         title: Row(
           children: [
             Image.asset(
               'assets/images/app-icon-512.png',
               width: 42,
               height: 42,
-              fit: BoxFit.contain,
             ),
             const SizedBox(width: 9),
             const Expanded(
@@ -307,15 +408,6 @@ class _HomePageState extends State<HomePage> {
                     height: 145,
                     width: double.infinity,
                     fit: BoxFit.cover,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Container(
-                        height: 145,
-                        color: Colors.grey.shade200,
-                        child: const Center(
-                          child: Icon(Icons.restaurant, size: 50),
-                        ),
-                      );
-                    },
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -365,9 +457,6 @@ class _HomePageState extends State<HomePage> {
                 final quantity = cart[item.id] ?? 0;
 
                 return Card(
-                  color: Colors.white,
-                  elevation: 1,
-                  margin: const EdgeInsets.only(bottom: 10),
                   child: Padding(
                     padding: const EdgeInsets.all(9),
                     child: Row(
@@ -379,17 +468,6 @@ class _HomePageState extends State<HomePage> {
                             width: 88,
                             height: 82,
                             fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) {
-                              return Container(
-                                width: 88,
-                                height: 82,
-                                color: Colors.grey.shade200,
-                                child: const Icon(
-                                  Icons.fastfood,
-                                  size: 32,
-                                ),
-                              );
-                            },
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -400,15 +478,12 @@ class _HomePageState extends State<HomePage> {
                               Text(
                                 item.name,
                                 style: const TextStyle(
-                                  fontSize: 15,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              const SizedBox(height: 5),
                               Text(
                                 '₹${item.price}',
                                 style: const TextStyle(
-                                  fontSize: 16,
                                   color: Colors.red,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -416,34 +491,19 @@ class _HomePageState extends State<HomePage> {
                             ],
                           ),
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: quantity > 0
-                                  ? () => changeQuantity(item.id, -1)
-                                  : null,
-                              icon: const Icon(
-                                Icons.remove_circle_outline,
-                              ),
-                            ),
-                            Text(
-                              '$quantity',
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () =>
-                                  changeQuantity(item.id, 1),
-                              icon: const Icon(
-                                Icons.add_circle,
-                                color: Colors.red,
-                              ),
-                            ),
-                          ],
+                        IconButton(
+                          onPressed: quantity > 0
+                              ? () => changeQuantity(item.id, -1)
+                              : null,
+                          icon: const Icon(Icons.remove_circle_outline),
+                        ),
+                        Text('$quantity'),
+                        IconButton(
+                          onPressed: () => changeQuantity(item.id, 1),
+                          icon: const Icon(
+                            Icons.add_circle,
+                            color: Colors.red,
+                          ),
                         ),
                       ],
                     ),
@@ -455,39 +515,30 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
       bottomNavigationBar: SafeArea(
-        child: Container(
-          color: Colors.white,
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
           child: SizedBox(
-            width: double.infinity,
             height: 52,
             child: ElevatedButton(
               onPressed: totalItems > 0
-    ? () {
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => CheckoutPage(
-              totalItems: totalItems,
-              totalPrice: totalPrice,
-            ),
-          ),
-        );
-      }
-    : null,
+                  ? () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CheckoutPage(
+                            totalItems: totalItems,
+                            totalPrice: totalPrice,
+                          ),
+                        ),
+                      );
+                    }
+                  : null,
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
               ),
               child: Text(
                 'ORDER ($totalItems Items) ₹$totalPrice',
-                style: const TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.bold,
-                ),
               ),
             ),
           ),
