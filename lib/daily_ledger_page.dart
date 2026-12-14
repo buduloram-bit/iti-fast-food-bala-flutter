@@ -321,6 +321,6 @@ class _DailyLedgerPageState extends State<DailyLedgerPage> {
           ],
         ),
       ),
-    ),
+    );
   }
 }
