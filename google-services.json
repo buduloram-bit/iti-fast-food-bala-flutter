@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "562548159105",
+    "project_id": "iti-fast-food-bala-9e52c",
+    "storage_bucket": "iti-fast-food-bala-9e52c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:562548159105:android:5060ebdece88fb777d5380",
+        "android_client_info": {
+          "package_name": "com.itifastfoodbala.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBQD5trUiAWa_y2e2OfUIGGrl9YiBN7Nis"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
