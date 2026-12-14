@@ -1,16 +1,21 @@
 
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class CheckoutPage extends StatefulWidget {
   final int totalItems;
   final int totalPrice;
+  final List<Map<String, dynamic>> items;
 
   const CheckoutPage({
     super.key,
     required this.totalItems,
     required this.totalPrice,
+    required this.items,
   });
 
   @override
@@ -24,35 +29,70 @@ class _CheckoutPageState extends State<CheckoutPage> {
   final timeController = TextEditingController();
 
   String orderType = 'Pickup';
-  String paymentMethod = 'Online Payment';
+  String paymentMethod = 'Cash on Pickup';
+
   File? paymentScreenshot;
+  bool loading = false;
 
   final String upiId = '6372892830-3@ybl';
 
   Future<void> chooseScreenshot() async {
-    final picker = ImagePicker();
+    try {
+      final picker = ImagePicker();
 
-    final image = await picker.pickImage(
-      source: ImageSource.gallery,
-      imageQuality: 80,
-    );
+      final image = await picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+      );
 
-    if (image != null) {
-      setState(() {
-        paymentScreenshot = File(image.path);
-      });
+      if (image != null && mounted) {
+        setState(() {
+          paymentScreenshot = File(image.path);
+        });
+      }
+    } catch (e) {
+      showMessage('Screenshot नहीं चुना जा सका।');
     }
   }
 
-  void confirmOrder() {
-    if (nameController.text.trim().isEmpty ||
-        mobileController.text.trim().isEmpty) {
+  void showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> confirmOrder() async {
+    if (loading) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      showMessage('पहले Customer Login करें।');
+      return;
+    }
+
+    final name = nameController.text.trim();
+    final mobile = mobileController.text.trim();
+    final address = addressController.text.trim();
+
+    if (name.isEmpty || mobile.isEmpty) {
       showMessage('नाम और मोबाइल नंबर भरें।');
       return;
     }
 
-    if (orderType == 'Home Delivery' &&
-        addressController.text.trim().isEmpty) {
+    if (!RegExp(r'^[0-9]{10}$').hasMatch(mobile)) {
+      showMessage('10 अंकों का सही मोबाइल नंबर भरें।');
+      return;
+    }
+
+    if (widget.items.isEmpty || widget.totalPrice <= 0) {
+      showMessage('आपका Cart खाली है।');
+      return;
+    }
+
+    if (orderType == 'Home Delivery' && address.isEmpty) {
       showMessage('पूरा Delivery Address भरें।');
       return;
     }
@@ -63,27 +103,70 @@ class _CheckoutPageState extends State<CheckoutPage> {
       return;
     }
 
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Order Details'),
-        content: const Text(
-          'Checkout Demo पूरा हुआ। अभी Order Server पर नहीं भेजा गया है।',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
-          ),
-        ],
-      ),
-    );
-  }
+    setState(() => loading = true);
 
-  void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    try {
+      final orderData = {
+        'customerId': user.uid,
+        'customerEmail': user.email ?? '',
+        'customerName': name,
+        'mobile': mobile,
+        'address': orderType == 'Home Delivery' ? address : '',
+        'orderType': orderType,
+        'orderTime': timeController.text.trim(),
+        'paymentMethod': paymentMethod,
+        'paymentStatus': paymentMethod == 'Online Payment'
+            ? 'PENDING_VERIFICATION'
+            : 'PENDING',
+        'paymentScreenshotUploaded': false,
+        'items': widget.items,
+        'totalItems': widget.totalItems,
+        'totalPrice': widget.totalPrice,
+        'status': 'NEW',
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .add(orderData);
+
+      if (!mounted) return;
+
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Order सफलतापूर्वक भेजा गया!'),
+          content: const Text(
+            'आपका Order दुकान पर पहुँच गया है। '
+            'Owner से Payment और Order की पुष्टि कर लें।',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+
+      Navigator.pop(context, true);
+    } on FirebaseException catch (e) {
+      showMessage(
+        e.code == 'permission-denied'
+            ? 'Firebase Permission नहीं मिली। Rules जाँचें।'
+            : 'Order सेव नहीं हुआ। इंटरनेट जाँचें।',
+      );
+    } catch (e) {
+      showMessage('Order भेजने में गलती हुई। दोबारा कोशिश करें।');
+    } finally {
+      if (mounted) {
+        setState(() => loading = false);
+      }
+    }
   }
 
   @override
@@ -97,6 +180,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   @override
   Widget build(BuildContext context) {
+    final paymentOptions = orderType == 'Pickup'
+        ? ['Cash on Pickup', 'Online Payment']
+        : ['Cash on Delivery', 'Online Payment'];
+
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -117,6 +204,19 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ),
             ),
             const SizedBox(height: 10),
+
+            ...widget.items.map((item) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '${item['name']} x ${item['quantity']}'
+                  '  =  ₹${(item['price'] as int) * (item['quantity'] as int)}',
+                ),
+              );
+            }),
+
+            const Divider(height: 25),
+
             Text('Total Items: ${widget.totalItems}'),
             Text(
               'Total Amount: ₹${widget.totalPrice}',
@@ -126,6 +226,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
+
             const Divider(height: 30),
 
             const Text(
@@ -135,7 +236,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: 12),
 
             TextField(
               controller: nameController,
@@ -149,12 +250,14 @@ class _CheckoutPageState extends State<CheckoutPage> {
             TextField(
               controller: mobileController,
               keyboardType: TextInputType.phone,
+              maxLength: 10,
               decoration: const InputDecoration(
-                labelText: 'Mobile Number',
+                labelText: '10 Digit Mobile Number',
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 18),
+
+            const SizedBox(height: 12),
 
             const Text(
               'Order Type',
@@ -165,18 +268,28 @@ class _CheckoutPageState extends State<CheckoutPage> {
               title: const Text('Pickup'),
               value: 'Pickup',
               groupValue: orderType,
-              onChanged: (value) {
-                setState(() => orderType = value!);
-              },
+              onChanged: loading
+                  ? null
+                  : (value) {
+                      setState(() {
+                        orderType = value!;
+                        paymentMethod = 'Cash on Pickup';
+                      });
+                    },
             ),
 
             RadioListTile<String>(
               title: const Text('Home Delivery'),
               value: 'Home Delivery',
               groupValue: orderType,
-              onChanged: (value) {
-                setState(() => orderType = value!);
-              },
+              onChanged: loading
+                  ? null
+                  : (value) {
+                      setState(() {
+                        orderType = value!;
+                        paymentMethod = 'Cash on Delivery';
+                      });
+                    },
             ),
 
             if (orderType == 'Home Delivery') ...[
@@ -194,7 +307,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             TextField(
               controller: timeController,
               decoration: const InputDecoration(
-                labelText: 'Order Time',
+                labelText: 'Preferred Order Time',
                 hintText: 'Example: 5:00 PM',
                 border: OutlineInputBorder(),
               ),
@@ -210,26 +323,24 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ),
             ),
 
-            RadioListTile<String>(
-              title: const Text('Online Payment'),
-              value: 'Online Payment',
-              groupValue: paymentMethod,
-              onChanged: (value) {
-                setState(() => paymentMethod = value!);
-              },
-            ),
-
-            RadioListTile<String>(
-              title: const Text('Cash on Pickup'),
-              value: 'Cash on Pickup',
-              groupValue: paymentMethod,
-              onChanged: (value) {
-                setState(() => paymentMethod = value!);
-              },
-            ),
+            ...paymentOptions.map((option) {
+              return RadioListTile<String>(
+                title: Text(option),
+                value: option,
+                groupValue: paymentMethod,
+                onChanged: loading
+                    ? null
+                    : (value) {
+                        setState(() {
+                          paymentMethod = value!;
+                        });
+                      },
+              );
+            }),
 
             if (paymentMethod == 'Online Payment') ...[
               const SizedBox(height: 10),
+
               const Text(
                 'UPI Payment',
                 style: TextStyle(
@@ -253,12 +364,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
               const Text(
                 'Payment करने के बाद Screenshot चुनें:',
               ),
+
               const SizedBox(height: 10),
 
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton.icon(
-                  onPressed: chooseScreenshot,
+                  onPressed: loading ? null : chooseScreenshot,
                   icon: const Icon(Icons.upload_file),
                   label: const Text('Choose Payment Screenshot'),
                   style: ElevatedButton.styleFrom(
@@ -270,21 +382,29 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
               if (paymentScreenshot != null) ...[
                 const SizedBox(height: 12),
+
                 const Text(
-                  'Selected Screenshot:',
+                  'Selected Screenshot (इस मोबाइल पर):',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
+
                 const SizedBox(height: 8),
+
                 Image.file(
                   paymentScreenshot!,
                   height: 180,
                   width: double.infinity,
                   fit: BoxFit.contain,
                 ),
+
                 TextButton.icon(
-                  onPressed: () {
-                    setState(() => paymentScreenshot = null);
-                  },
+                  onPressed: loading
+                      ? null
+                      : () {
+                          setState(() {
+                            paymentScreenshot = null;
+                          });
+                        },
                   icon: const Icon(Icons.delete, color: Colors.red),
                   label: const Text(
                     'Remove Screenshot',
@@ -300,20 +420,22 @@ class _CheckoutPageState extends State<CheckoutPage> {
               width: double.infinity,
               height: 52,
               child: ElevatedButton(
-                onPressed: confirmOrder,
+                onPressed: loading ? null : confirmOrder,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
                   foregroundColor: Colors.white,
                 ),
-                child: const Text(
-                  'CONFIRM ORDER',
-                  style: TextStyle(
+                child: Text(
+                  loading ? 'SENDING ORDER...' : 'CONFIRM ORDER',
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ),
             ),
+
+            const SizedBox(height: 20),
           ],
         ),
       ),
