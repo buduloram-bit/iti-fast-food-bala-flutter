@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 import 'owner_payment_settings_page.dart';
+import 'daily_ledger_page.dart';
 
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
@@ -56,10 +57,39 @@ class OwnerDashboardPage extends StatelessWidget {
                 },
               ),
             ),
+
+            const SizedBox(height: 12),
+
+            Card(
+              child: ListTile(
+                leading: const Icon(
+                  Icons.account_balance_wallet,
+                  color: Colors.red,
+                  size: 35,
+                ),
+                title: const Text(
+                  'Daily Cash / PhonePe हिसाब',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text(
+                  'आज की कमाई, खर्च और Closing Balance',
+                ),
+                trailing: const Icon(Icons.arrow_forward_ios),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (context) =>
+                          const DailyLedgerPage(),
+                    ),
+                  );
+                },
+              ),
+            ),
           ],
         ),
       ),
     );
-  
+
   }
 }
