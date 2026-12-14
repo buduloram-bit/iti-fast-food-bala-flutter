@@ -1,10 +1,18 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'data/menu.dart';
 import 'checkout_page.dart';
 import 'owner_dashboard_page.dart';
 
-void main() {
+const String ownerEmail = 'buduloram@gmail.com';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
   runApp(const MyApp());
 }
 
@@ -29,6 +37,34 @@ class MyApp extends StatelessWidget {
   }
 }
 
+void showAppMessage(BuildContext context, String message) {
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message)),
+  );
+}
+
+String firebaseErrorMessage(FirebaseAuthException e) {
+  switch (e.code) {
+    case 'user-not-found':
+    case 'invalid-credential':
+      return 'ईमेल या पासवर्ड गलत है।';
+    case 'wrong-password':
+      return 'पासवर्ड गलत है।';
+    case 'email-already-in-use':
+      return 'इस ईमेल से अकाउंट पहले से बना है।';
+    case 'weak-password':
+      return 'पासवर्ड कम से कम 6 अक्षर का रखें।';
+    case 'invalid-email':
+      return 'सही ईमेल लिखें।';
+    case 'network-request-failed':
+      return 'इंटरनेट कनेक्शन जाँचें।';
+    case 'too-many-requests':
+      return 'बहुत बार कोशिश हुई है। थोड़ी देर बाद प्रयास करें।';
+    default:
+      return e.message ?? 'कुछ गलती हुई। दोबारा कोशिश करें।';
+  }
+}
+
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -37,33 +73,80 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
-  final mobileController = TextEditingController();
+  final emailController = TextEditingController();
   final passwordController = TextEditingController();
+  bool loading = false;
 
   @override
   void dispose() {
-    mobileController.dispose();
+    emailController.dispose();
     passwordController.dispose();
     super.dispose();
   }
 
-  void login() {
-    if (mobileController.text.trim().isEmpty ||
-        passwordController.text.isEmpty) {
-      showMessage('Mobile Number और Password भरें');
+  Future<void> login() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      showAppMessage(context, 'Email और Password भरें।');
       return;
     }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const HomePage()),
-    );
+    setState(() => loading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final uid = credential.user!.uid;
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+
+      if (!mounted) return;
+
+      if (doc.data()?['role'] != 'customer') {
+        await FirebaseAuth.instance.signOut();
+        showAppMessage(context, 'यह Customer अकाउंट नहीं है।');
+        return;
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const HomePage()),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
+    } catch (e) {
+      if (mounted) {
+        showAppMessage(context, 'Login नहीं हो पाया। इंटरनेट जाँचें।');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
-  void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+  Future<void> forgotPassword() async {
+    final email = emailController.text.trim();
+
+    if (email.isEmpty) {
+      showAppMessage(context, 'पहले अपना Email लिखें।');
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (mounted) {
+        showAppMessage(context, 'Password Reset का ईमेल भेज दिया गया है।');
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
+    }
   }
 
   @override
@@ -86,9 +169,10 @@ class _LoginPageState extends State<LoginPage> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Image.asset(
-                        'assets/images/app-icon-512.png',
-                        width: 65,
-                        height: 65,
+                        'assets/images/owner-photo.jpg',
+                        width: 90,
+                        height: 90,
+                        fit: BoxFit.contain,
                       ),
                       const SizedBox(height: 10),
                       const Text(
@@ -113,11 +197,12 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 30),
                       TextField(
-                        controller: mobileController,
+                        controller: emailController,
+                        keyboardType: TextInputType.emailAddress,
                         decoration: const InputDecoration(
-                          labelText: 'Mobile Number / Customer ID',
+                          labelText: 'Email Address',
                           border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.person),
+                          prefixIcon: Icon(Icons.email),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -135,14 +220,13 @@ class _LoginPageState extends State<LoginPage> {
                         width: double.infinity,
                         height: 52,
                         child: ElevatedButton(
-                          onPressed: login,
+                          onPressed: loading ? null : login,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: Colors.red,
                             foregroundColor: Colors.white,
                           ),
-                          child: const Text(
-                            'CUSTOMER LOGIN',
-                            style: TextStyle(fontSize: 17),
+                          child: Text(
+                            loading ? 'PLEASE WAIT...' : 'CUSTOMER LOGIN',
                           ),
                         ),
                       ),
@@ -167,14 +251,23 @@ class _LoginPageState extends State<LoginPage> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      const Text(
-                        'नया Customer? Create Account',
-                        style: TextStyle(color: Colors.red),
+                      TextButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const RegisterPage(),
+                            ),
+                          );
+                        },
+                        child: const Text(
+                          'नया Customer? Create Account',
+                          style: TextStyle(color: Colors.red),
+                        ),
                       ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Forgot Password?',
-                        style: TextStyle(color: Colors.black54),
+                      TextButton(
+                        onPressed: forgotPassword,
+                        child: const Text('Forgot Password?'),
                       ),
                     ],
                   ),
@@ -182,6 +275,131 @@ class _LoginPageState extends State<LoginPage> {
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class RegisterPage extends StatefulWidget {
+  const RegisterPage({super.key});
+
+  @override
+  State<RegisterPage> createState() => _RegisterPageState();
+}
+
+class _RegisterPageState extends State<RegisterPage> {
+  final emailController = TextEditingController();
+  final passwordController = TextEditingController();
+  bool loading = false;
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> register() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text;
+
+    if (email.isEmpty || password.isEmpty) {
+      showAppMessage(context, 'Email और Password भरें।');
+      return;
+    }
+
+    if (password.length < 6) {
+      showAppMessage(context, 'Password कम से कम 6 अक्षर का रखें।');
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      await FirebaseFirestore.instance
+          .collection('users')
+          .doc(credential.user!.uid)
+          .set({
+        'email': email,
+        'role': 'customer',
+      });
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const HomePage()),
+        (route) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
+    } catch (e) {
+      if (mounted) {
+        await FirebaseAuth.instance.signOut();
+        showAppMessage(
+          context,
+          'Account बन गया, लेकिन प्रोफाइल सेव नहीं हुई। सहायता लें।',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Create Customer Account'),
+        backgroundColor: Colors.red,
+        foregroundColor: Colors.white,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            TextField(
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email Address',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.email),
+              ),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Password (कम से कम 6 अक्षर)',
+                border: OutlineInputBorder(),
+                prefixIcon: Icon(Icons.lock),
+              ),
+            ),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: ElevatedButton(
+                onPressed: loading ? null : register,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.red,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text(
+                  loading ? 'PLEASE WAIT...' : 'CREATE ACCOUNT',
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -196,34 +414,69 @@ class OwnerLoginPage extends StatefulWidget {
 }
 
 class _OwnerLoginPageState extends State<OwnerLoginPage> {
-  final ownerIdController = TextEditingController();
+  final emailController = TextEditingController(text: ownerEmail);
   final passwordController = TextEditingController();
+  bool loading = false;
 
   @override
   void dispose() {
-    ownerIdController.dispose();
+    emailController.dispose();
     passwordController.dispose();
     super.dispose();
   }
 
-  void ownerLogin() {
-    if (ownerIdController.text.trim().isEmpty ||
-        passwordController.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Owner ID और Password भरें'),
-        ),
-      );
+  Future<void> ownerLogin() async {
+    final email = emailController.text.trim().toLowerCase();
+    final password = passwordController.text;
+
+    if (email != ownerEmail) {
+      showAppMessage(context, 'यह Owner Email मान्य नहीं है।');
       return;
     }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'अभी Owner Account Verification नहीं जुड़ा है।',
+    if (password.isEmpty) {
+      showAppMessage(context, 'Owner Password भरें।');
+      return;
+    }
+
+    setState(() => loading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final uid = credential.user!.uid;
+      final doc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(uid)
+          .get();
+
+      if (!mounted) return;
+
+      if (doc.data()?['role'] != 'owner') {
+        await FirebaseAuth.instance.signOut();
+        showAppMessage(context, 'Owner की अनुमति नहीं मिली।');
+        return;
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const OwnerDashboardPage(),
         ),
-      ),
-    );
+      );
+    } on FirebaseAuthException catch (e) {
+      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
+    } catch (e) {
+      if (mounted) {
+        showAppMessage(context, 'Owner Login नहीं हो पाया।');
+      }
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   @override
@@ -245,9 +498,10 @@ class _OwnerLoginPageState extends State<OwnerLoginPage> {
             ),
             const SizedBox(height: 25),
             TextField(
-              controller: ownerIdController,
+              controller: emailController,
+              keyboardType: TextInputType.emailAddress,
               decoration: const InputDecoration(
-                labelText: 'Owner ID / Email',
+                labelText: 'Owner Email',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -265,12 +519,14 @@ class _OwnerLoginPageState extends State<OwnerLoginPage> {
               width: double.infinity,
               height: 52,
               child: ElevatedButton(
-                onPressed: ownerLogin,
+                onPressed: loading ? null : ownerLogin,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.red,
                   foregroundColor: Colors.white,
                 ),
-                child: const Text('OWNER LOGIN'),
+                child: Text(
+                  loading ? 'PLEASE WAIT...' : 'OWNER LOGIN',
+                ),
               ),
             ),
           ],
@@ -312,10 +568,19 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+  Future<void> logout() async {
+    await FirebaseAuth.instance.signOut();
+    if (!mounted) return;
+
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const LoginPage()),
+      (route) => false,
     );
+  }
+
+  void showMessage(String message) {
+    showAppMessage(context, message);
   }
 
   @override
@@ -326,9 +591,10 @@ class _HomePageState extends State<HomePage> {
         title: Row(
           children: [
             Image.asset(
-              'assets/images/app-icon-512.png',
+              'assets/images/owner-photo.jpg',
               width: 42,
               height: 42,
+              fit: BoxFit.contain,
             ),
             const SizedBox(width: 9),
             const Expanded(
@@ -348,14 +614,9 @@ class _HomePageState extends State<HomePage> {
             icon: const Icon(Icons.notifications_none),
           ),
           PopupMenuButton<String>(
-            onSelected: (value) {
+            onSelected: (value) async {
               if (value == 'Logout') {
-                Navigator.pushReplacement(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => const LoginPage(),
-                  ),
-                );
+                await logout();
               } else {
                 showMessage('$value जल्द आएगा');
               }
@@ -537,9 +798,7 @@ class _HomePageState extends State<HomePage> {
                 backgroundColor: Colors.red,
                 foregroundColor: Colors.white,
               ),
-              child: Text(
-                'ORDER ($totalItems Items) ₹$totalPrice',
-              ),
+              child: Text('ORDER ($totalItems Items) ₹$totalPrice'),
             ),
           ),
         ),
