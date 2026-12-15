@@ -1,15 +1,53 @@
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-class KitchenDisplayPage extends StatelessWidget {
+class KitchenDisplayPage extends StatefulWidget {
   const KitchenDisplayPage({super.key});
 
+  @override
+  State<KitchenDisplayPage> createState() =>
+      _KitchenDisplayPageState();
+}
+
+class _KitchenDisplayPageState extends State<KitchenDisplayPage> {
   final List<String> statuses = const [
     'NEW',
     'PREPARING',
     'READY',
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _enableKitchenMode();
+  }
+
+  Future<void> _enableKitchenMode() async {
+    await SystemChrome.setPreferredOrientations([
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+
+    await SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.immersiveSticky,
+    );
+  }
+
+  Future<void> _restoreScreenMode() async {
+    await SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.edgeToEdge,
+    );
+
+    await SystemChrome.setPreferredOrientations([]);
+  }
+
+  @override
+  void dispose() {
+    _restoreScreenMode();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,12 +57,6 @@ class KitchenDisplayPage extends StatelessWidget {
         title: const Text('ITI FAST FOOD BALA - KITCHEN'),
         backgroundColor: Colors.red,
         foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {},
-          ),
-        ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
@@ -56,7 +88,7 @@ class KitchenDisplayPage extends StatelessWidget {
               Container(
                 width: double.infinity,
                 color: Colors.black,
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.all(12),
                 child: Text(
                   'TOTAL PENDING ORDERS: ${pendingOrders.length}',
                   textAlign: TextAlign.center,
@@ -72,7 +104,8 @@ class KitchenDisplayPage extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: statuses.map((status) {
                     final list = orders.where((doc) {
-                      return (doc.data()['status'] ?? 'NEW') == status;
+                      return (doc.data()['status'] ?? 'NEW') ==
+                          status;
                     }).toList();
 
                     list.sort((a, b) {
@@ -127,8 +160,9 @@ class KitchenDisplayPage extends StatelessWidget {
                                         final items = data['items'] ?? [];
 
                                         final orderNumber =
-                                            data['orderNumber']?.toString()
-                                                ?? 'पुराना Order';
+                                            data['orderNumber']
+                                                ?.toString() ??
+                                            'पुराना Order';
 
                                         return Card(
                                           margin: const EdgeInsets.all(8),
