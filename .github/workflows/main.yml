@@ -34,7 +34,6 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-
           settings = next(
               (p for p in [
                   Path("android/settings.gradle.kts"),
@@ -50,7 +49,6 @@ jobs:
               ] if p.exists()),
               None
           )
-
           if settings is None or app is None:
               raise SystemExit("Android Gradle files not found")
 
@@ -77,6 +75,9 @@ jobs:
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Generate App Icon
+        run: dart run flutter_launcher_icons
 
       - name: Build APK
         run: flutter build apk --release
