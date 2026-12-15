@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'owner_payment_settings_page.dart';
 import 'daily_ledger_page.dart';
+import 'orders_management_page.dart';
 
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
@@ -90,11 +91,6 @@ class OwnerDashboardPage extends StatelessWidget {
                   ),
                 ),
 
-              if (snapshot.connectionState ==
-                      ConnectionState.waiting &&
-                  !snapshot.hasData)
-                const Center(child: CircularProgressIndicator()),
-
               // Shop OPEN / CLOSED
               Card(
                 child: SwitchListTile(
@@ -115,11 +111,7 @@ class OwnerDashboardPage extends StatelessWidget {
                   onChanged: snapshot.hasError
                       ? null
                       : (value) {
-                          _updateSetting(
-                            context,
-                            'shopOpen',
-                            value,
-                          );
+                          _updateSetting(context, 'shopOpen', value);
                         },
                 ),
               ),
@@ -131,8 +123,7 @@ class OwnerDashboardPage extends StatelessWidget {
                 child: SwitchListTile(
                   secondary: Icon(
                     Icons.delivery_dining,
-                    color:
-                        deliveryEnabled ? Colors.green : Colors.red,
+                    color: deliveryEnabled ? Colors.green : Colors.red,
                     size: 35,
                   ),
                   title: const Text(
@@ -158,9 +149,39 @@ class OwnerDashboardPage extends StatelessWidget {
                 ),
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 10),
 
-              // Old Payment Settings feature
+              // Orders Management
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.receipt_long,
+                    color: Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Orders Management',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'ग्राहकों के ऑर्डर देखें और Status बदलें',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const OrdersManagementPage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Payment Settings
               Card(
                 child: ListTile(
                   leading: const Icon(
@@ -190,7 +211,7 @@ class OwnerDashboardPage extends StatelessWidget {
 
               const SizedBox(height: 10),
 
-              // Old Daily Ledger feature
+              // Daily Ledger
               Card(
                 child: ListTile(
                   leading: const Icon(
