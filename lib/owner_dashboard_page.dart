@@ -1,10 +1,48 @@
 
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'owner_payment_settings_page.dart';
 import 'daily_ledger_page.dart';
 
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
+
+  Future<void> _updateSetting(
+    BuildContext context,
+    String field,
+    bool value,
+  ) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('settings')
+          .doc('shop_config')
+          .set({
+        field: value,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              field == 'shopOpen'
+                  ? (value ? 'Shop OPEN कर दी गई।' : 'Shop CLOSED कर दी गई।')
+                  : (value
+                      ? 'Home Delivery ON कर दी गई।'
+                      : 'Home Delivery OFF कर दी गई।'),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Setting Save नहीं हुई: $e')),
+        );
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -15,81 +53,174 @@ class OwnerDashboardPage extends StatelessWidget {
         backgroundColor: Colors.red,
         foregroundColor: Colors.white,
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'ITI FAST FOOD BALA',
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text('Welcome, Owner!'),
-            const SizedBox(height: 25),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('settings')
+            .doc('shop_config')
+            .snapshots(),
+        builder: (context, snapshot) {
+          final data = snapshot.data?.data() ?? {};
 
-            Card(
-              child: ListTile(
-                leading: const Icon(
-                  Icons.qr_code_2,
-                  color: Colors.red,
-                  size: 35,
+          final shopOpen = data['shopOpen'] == true;
+          final deliveryEnabled =
+              data['homeDeliveryEnabled'] == true;
+
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'ITI FAST FOOD BALA',
+                style: TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
                 ),
-                title: const Text(
-                  'Payment QR & UPI Management',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: const Text(
-                  'अपना QR Code और UPI ID सेट करें',
-                ),
-                trailing: const Icon(Icons.arrow_forward_ios),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          const OwnerPaymentSettingsPage(),
+              ),
+              const SizedBox(height: 8),
+              const Text('Welcome, Owner!'),
+              const SizedBox(height: 20),
+
+              if (snapshot.hasError)
+                const Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: Text(
+                      'Firebase Settings लोड नहीं हो पाईं।',
+                      style: TextStyle(color: Colors.red),
                     ),
-                  );
-                },
-              ),
-            ),
+                  ),
+                ),
 
-            const SizedBox(height: 12),
+              if (snapshot.connectionState ==
+                      ConnectionState.waiting &&
+                  !snapshot.hasData)
+                const Center(child: CircularProgressIndicator()),
 
-            Card(
-              child: ListTile(
-                leading: const Icon(
-                  Icons.account_balance_wallet,
-                  color: Colors.red,
-                  size: 35,
+              // Shop OPEN / CLOSED
+              Card(
+                child: SwitchListTile(
+                  secondary: Icon(
+                    Icons.store,
+                    color: shopOpen ? Colors.green : Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Shop OPEN / CLOSED',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    shopOpen ? 'दुकान चालू है' : 'दुकान बंद है',
+                  ),
+                  value: shopOpen,
+                  activeThumbColor: Colors.green,
+                  onChanged: snapshot.hasError
+                      ? null
+                      : (value) {
+                          _updateSetting(
+                            context,
+                            'shopOpen',
+                            value,
+                          );
+                        },
                 ),
-                title: const Text(
-                  'Daily Cash / PhonePe हिसाब',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                subtitle: const Text(
-                  'आज की कमाई, खर्च और Closing Balance',
-                ),
-                trailing: const Icon(Icons.arrow_forward_ios),
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) =>
-                          const DailyLedgerPage(),
-                    ),
-                  );
-                },
               ),
-            ),
-          ],
-        ),
+
+              const SizedBox(height: 10),
+
+              // Home Delivery ON / OFF
+              Card(
+                child: SwitchListTile(
+                  secondary: Icon(
+                    Icons.delivery_dining,
+                    color:
+                        deliveryEnabled ? Colors.green : Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Home Delivery ON / OFF',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    deliveryEnabled
+                        ? 'Home Delivery चालू है'
+                        : 'Home Delivery बंद है',
+                  ),
+                  value: deliveryEnabled,
+                  activeThumbColor: Colors.green,
+                  onChanged: snapshot.hasError
+                      ? null
+                      : (value) {
+                          _updateSetting(
+                            context,
+                            'homeDeliveryEnabled',
+                            value,
+                          );
+                        },
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // Old Payment Settings feature
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.qr_code_2,
+                    color: Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Payment QR & UPI Management',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'अपना QR Code और UPI ID सेट करें',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const OwnerPaymentSettingsPage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Old Daily Ledger feature
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.account_balance_wallet,
+                    color: Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Daily Cash / PhonePe हिसाब',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'आज की कमाई, खर्च और Closing Balance',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const DailyLedgerPage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
-
   }
 }
