@@ -1,7 +1,10 @@
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 class KitchenDisplayPage extends StatefulWidget {
   const KitchenDisplayPage({super.key});
@@ -11,17 +14,34 @@ class KitchenDisplayPage extends StatefulWidget {
       _KitchenDisplayPageState();
 }
 
-class _KitchenDisplayPageState extends State<KitchenDisplayPage> {
+class _KitchenDisplayPageState extends State<KitchenDisplayPage>
+    with WidgetsBindingObserver {
   final List<String> statuses = const [
     'NEW',
     'PREPARING',
     'READY',
   ];
 
+  final FlutterTts _flutterTts = FlutterTts();
+
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
+      _orderSubscription;
+
+  final Set<String> _knownOrderIds = {};
+
+  bool _firstSnapshotReceived = false;
+  bool _voiceAlertOn = true;
+  bool _isSpeaking = false;
+
   @override
   void initState() {
     super.initState();
+
+    WidgetsBinding.instance.addObserver(this);
+
     _enableKitchenMode();
+    _initializeVoice();
+    _listenForNewOrders();
   }
 
   Future<void> _enableKitchenMode() async {
@@ -43,8 +63,105 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage> {
     await SystemChrome.setPreferredOrientations([]);
   }
 
+  Future<void> _initializeVoice() async {
+    await _flutterTts.setLanguage('en-IN');
+    await _flutterTts.setSpeechRate(0.45);
+    await _flutterTts.setVolume(1.0);
+
+    _flutterTts.setCompletionHandler(() {
+      _isSpeaking = false;
+    });
+
+    _flutterTts.setErrorHandler((message) {
+      _isSpeaking = false;
+    });
+  }
+
+  void _listenForNewOrders() {
+    _orderSubscription = FirebaseFirestore.instance
+        .collection('orders')
+        .snapshots()
+        .listen((snapshot) {
+      if (!_firstSnapshotReceived) {
+        for (final doc in snapshot.docs) {
+          _knownOrderIds.add(doc.id);
+        }
+
+        _firstSnapshotReceived = true;
+        return;
+      }
+
+      for (final change in snapshot.docChanges) {
+        if (change.type == DocumentChangeType.added) {
+          final doc = change.doc;
+
+          if (_knownOrderIds.add(doc.id)) {
+            final status = doc.data()['status'] ?? 'NEW';
+
+            if (status == 'NEW') {
+              _playNewOrderAlert();
+            }
+          }
+        }
+      }
+    });
+  }
+
+  Future<void> _playNewOrderAlert() async {
+    if (!_voiceAlertOn || !mounted || _isSpeaking) {
+      return;
+    }
+
+    if (WidgetsBinding.instance.lifecycleState !=
+        AppLifecycleState.resumed) {
+      return;
+    }
+
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) {
+      return;
+    }
+
+    _isSpeaking = true;
+
+    try {
+      await _flutterTts.speak(
+        'Budul ji, new order hai!',
+      );
+    } catch (e) {
+      _isSpeaking = false;
+    }
+  }
+
+  Future<void> _toggleVoiceAlert(bool value) async {
+    setState(() {
+      _voiceAlertOn = value;
+    });
+
+    if (!value) {
+      await _flutterTts.stop();
+      _isSpeaking = false;
+    } else {
+      await _flutterTts.speak(
+        'Voice alert ON',
+      );
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _flutterTts.stop();
+      _isSpeaking = false;
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _orderSubscription?.cancel();
+    _flutterTts.stop();
+    _flutterTts.setCompletionHandler(() {});
+    _flutterTts.setErrorHandler((message) {});
     _restoreScreenMode();
     super.dispose();
   }
@@ -57,6 +174,22 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage> {
         title: const Text('ITI FAST FOOD BALA - KITCHEN'),
         backgroundColor: Colors.red,
         foregroundColor: Colors.white,
+        actions: [
+          Row(
+            children: [
+              const Text(
+                'VOICE ALERT',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              Switch(
+                value: _voiceAlertOn,
+                activeColor: Colors.white,
+                onChanged: _toggleVoiceAlert,
+              ),
+              const SizedBox(width: 8),
+            ],
+          ),
+        ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
