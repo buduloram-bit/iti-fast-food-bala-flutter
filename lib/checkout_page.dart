@@ -127,10 +127,42 @@ class _CheckoutPageState extends State<CheckoutPage> {
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      await FirebaseFirestore.instance
-          .collection('orders')
-          .add(orderData);
+      final firestore = FirebaseFirestore.instance;
 
+final counterRef = firestore
+    .collection('counters')
+    .doc('orders');
+
+final orderRef = firestore
+    .collection('orders')
+    .doc();
+
+late String orderNumber;
+
+await firestore.runTransaction((transaction) async {
+  final counterSnapshot = await transaction.get(counterRef);
+
+  if (!counterSnapshot.exists) {
+    throw Exception('Order counter नहीं मिला।');
+  }
+
+  final currentNumber =
+      (counterSnapshot.data()?['lastNumber'] as num?)?.toInt() ?? 0;
+
+  final nextNumber = currentNumber + 1;
+
+  orderNumber = 'ITI-${nextNumber.toString().padLeft(3, '0')}';
+
+  transaction.update(counterRef, {
+    'lastNumber': nextNumber,
+  });
+
+  transaction.set(orderRef, {
+    ...orderData,
+    'orderNumber': orderNumber,
+    'orderSequence': nextNumber,
+  });
+});
       if (!mounted) return;
 
       await showDialog(
