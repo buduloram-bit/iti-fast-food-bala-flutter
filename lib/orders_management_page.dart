@@ -80,6 +80,8 @@ class OrdersManagementPage extends StatelessWidget {
 
               final items = data['items'] ?? [];
               final status = data['status'] ?? 'NEW';
+              final orderNumber =
+                  data['orderNumber']?.toString() ?? 'पुराना Order';
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 14),
@@ -89,9 +91,10 @@ class OrdersManagementPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Order #${doc.id}',
+                        orderNumber,
                         style: const TextStyle(
-                          fontSize: 17,
+                          fontSize: 23,
+                          color: Colors.red,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
