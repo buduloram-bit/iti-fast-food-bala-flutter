@@ -33,22 +33,40 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   bool _voiceAlertOn = true;
   bool _isSpeaking = false;
 
-  bool _isOnlinePayment(Map<String, dynamic> data) {
-    final method =
-        (data['paymentMethod'] ?? '').toString().toLowerCase();
-
-    return method.contains('upi') || method.contains('online');
+  // Nullable data को सुरक्षित तरीके से संभालें।
+  Map<String, dynamic> _safeData(
+    Map<String, dynamic>? data,
+  ) {
+    return data ?? <String, dynamic>{};
   }
 
-  bool _isEligibleForKitchen(Map<String, dynamic> data) {
-    if (!_isOnlinePayment(data)) {
+  bool _isOnlinePayment(Map<String, dynamic>? data) {
+    final safeData = _safeData(data);
+
+    final method = (safeData['paymentMethod'] ?? '')
+        .toString()
+        .toLowerCase();
+
+    return method.contains('upi') ||
+        method.contains('online');
+  }
+
+  bool _isEligibleForKitchen(Map<String, dynamic>? data) {
+    final safeData = _safeData(data);
+
+    if (!_isOnlinePayment(safeData)) {
       return true;
     }
 
-    return (data['paymentStatus'] ?? '')
+    return (safeData['paymentStatus'] ?? '')
             .toString()
             .toUpperCase() ==
         'VERIFIED';
+  }
+
+  String _getStatus(Map<String, dynamic>? data) {
+    final safeData = _safeData(data);
+    return (safeData['status'] ?? 'NEW').toString();
   }
 
   @override
@@ -112,13 +130,16 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
 
       for (final change in snapshot.docChanges) {
         final doc = change.doc;
-        final eligible = _isEligibleForKitchen(doc.data());
+
+        final eligible =
+            _isEligibleForKitchen(doc.data());
+
         final previouslyEligible =
             _knownOrderEligibility[doc.id] ?? false;
 
         _knownOrderEligibility[doc.id] = eligible;
 
-        final status = doc.data()?['status'] ?? 'NEW';
+        final status = _getStatus(doc.data());
 
         if (eligible &&
             status == 'NEW' &&
@@ -164,7 +185,12 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
       _isSpeaking = false;
     } else {
       _isSpeaking = true;
-      await _flutterTts.speak('Voice alert ON');
+
+      try {
+        await _flutterTts.speak('Voice alert ON');
+      } catch (e) {
+        _isSpeaking = false;
+      }
     }
   }
 
@@ -303,7 +329,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
             );
           }
 
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState ==
+              ConnectionState.waiting) {
             return const Center(
               child: CircularProgressIndicator(),
             );
@@ -311,13 +338,14 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
 
           final orders = snapshot.data?.docs ?? [];
 
-          // केवल योग्य भुगतान वाले ऑर्डर Kitchen में दिखेंगे।
+          // केवल योग्य भुगतान वाले ऑर्डर।
           final kitchenOrders = orders.where((doc) {
             return _isEligibleForKitchen(doc.data());
           }).toList();
 
           final pendingOrders = kitchenOrders.where((doc) {
-            final status = doc.data()['status'] ?? 'NEW';
+            final status = _getStatus(doc.data());
+
             return status != 'COMPLETED' &&
                 status != 'CANCELLED';
           }).toList();
@@ -340,21 +368,24 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
               ),
               Expanded(
                 child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  crossAxisAlignment:
+                      CrossAxisAlignment.stretch,
                   children: statuses.map((status) {
                     final list = kitchenOrders.where((doc) {
-                      return (doc.data()['status'] ?? 'NEW') ==
-                          status;
+                      return _getStatus(doc.data()) == status;
                     }).toList();
 
                     list.sort((a, b) {
-                      final aTime = a.data()['createdAt'];
-                      final bTime = b.data()['createdAt'];
+                      final aTime =
+                          _safeData(a.data())['createdAt'];
+                      final bTime =
+                          _safeData(b.data())['createdAt'];
 
                       if (aTime is Timestamp &&
                           bTime is Timestamp) {
                         return aTime.compareTo(bTime);
                       }
+
                       return 0;
                     });
 
@@ -363,14 +394,18 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                         margin: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.grey),
+                          borderRadius:
+                              BorderRadius.circular(10),
+                          border: Border.all(
+                            color: Colors.grey,
+                          ),
                         ),
                         child: Column(
                           children: [
                             Container(
                               width: double.infinity,
-                              padding: const EdgeInsets.all(12),
+                              padding:
+                                  const EdgeInsets.all(12),
                               color: status == 'NEW'
                                   ? Colors.red
                                   : status == 'PREPARING'
@@ -393,18 +428,24 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                     )
                                   : ListView.builder(
                                       itemCount: list.length,
-                                      itemBuilder: (context, index) {
+                                      itemBuilder:
+                                          (context, index) {
                                         final doc = list[index];
-                                        final data = doc.data();
-                                        final items = data['items'] ?? [];
+
+                                        final data =
+                                            _safeData(doc.data());
+
+                                        final items =
+                                            data['items'] ?? [];
 
                                         final orderNumber =
                                             data['orderNumber']
-                                                ?.toString() ??
-                                            'पुराना Order';
+                                                    ?.toString() ??
+                                                'पुराना Order';
 
                                         return Card(
-                                          margin: const EdgeInsets.all(8),
+                                          margin:
+                                              const EdgeInsets.all(8),
                                           child: Padding(
                                             padding:
                                                 const EdgeInsets.all(10),
@@ -414,7 +455,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                               children: [
                                                 Text(
                                                   orderNumber,
-                                                  style: const TextStyle(
+                                                  style:
+                                                      const TextStyle(
                                                     fontSize: 25,
                                                     fontWeight:
                                                         FontWeight.bold,
@@ -424,7 +466,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                 const Divider(),
                                                 Text(
                                                   'Customer: ${data['customerName'] ?? '-'}',
-                                                  style: const TextStyle(
+                                                  style:
+                                                      const TextStyle(
                                                     fontWeight:
                                                         FontWeight.bold,
                                                   ),
@@ -435,7 +478,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                 const SizedBox(height: 8),
                                                 const Text(
                                                   'FOOD ITEMS:',
-                                                  style: TextStyle(
+                                                  style:
+                                                      TextStyle(
                                                     fontWeight:
                                                         FontWeight.bold,
                                                   ),
@@ -447,7 +491,10 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                         '${item['name'] ?? 'Item'} x ${item['quantity'] ?? 1}',
                                                       );
                                                     }
-                                                    return const Text('Item');
+
+                                                    return const Text(
+                                                      'Item',
+                                                    );
                                                   }),
                                                 const SizedBox(height: 8),
                                                 Text(
@@ -455,7 +502,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                 ),
                                                 Text(
                                                   'Total: ₹${data['grandTotal'] ?? data['totalPrice'] ?? 0}',
-                                                  style: const TextStyle(
+                                                  style:
+                                                      const TextStyle(
                                                     fontWeight:
                                                         FontWeight.bold,
                                                   ),
