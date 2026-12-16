@@ -30,47 +30,22 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      debugShowCheckedModeBanner: false,
       title: 'ITI FAST FOOD BALA',
+      debugShowCheckedModeBanner: false,
       theme: ThemeData(
+        primarySwatch: Colors.orange,
+        scaffoldBackgroundColor: const Color(0xFFFFF8F0),
         useMaterial3: true,
-        scaffoldBackgroundColor: Colors.white,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.red,
-          primary: Colors.red,
-        ),
       ),
       home: const LoginPage(),
     );
   }
 }
 
-void showAppMessage(BuildContext context, String message) {
+void showMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(content: Text(message)),
   );
-}
-
-String firebaseErrorMessage(FirebaseAuthException e) {
-  switch (e.code) {
-    case 'user-not-found':
-    case 'invalid-credential':
-      return 'ईमेल या पासवर्ड गलत है।';
-    case 'wrong-password':
-      return 'पासवर्ड गलत है।';
-    case 'email-already-in-use':
-      return 'इस ईमेल से अकाउंट पहले से बना है।';
-    case 'weak-password':
-      return 'पासवर्ड कम से कम 6 अक्षर का रखें।';
-    case 'invalid-email':
-      return 'सही ईमेल लिखें।';
-    case 'network-request-failed':
-      return 'इंटरनेट कनेक्शन जाँचें।';
-    case 'too-many-requests':
-      return 'बहुत बार कोशिश हुई है। थोड़ी देर बाद प्रयास करें।';
-    default:
-      return e.message ?? 'कुछ गलती हुई। दोबारा कोशिश करें।';
-  }
 }
 
 class LoginPage extends StatefulWidget {
@@ -83,7 +58,63 @@ class LoginPage extends StatefulWidget {
 class _LoginPageState extends State<LoginPage> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
-  bool loading = false;
+
+  bool isLoading = false;
+  bool hidePassword = true;
+
+  Future<void> login() async {
+    final email = emailController.text.trim();
+    final password = passwordController.text.trim();
+
+    if (email.isEmpty || password.isEmpty) {
+      showMessage(context, 'Email और Password भरें');
+      return;
+    }
+
+    setState(() => isLoading = true);
+
+    try {
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
+        email: email,
+        password: password,
+      );
+
+      final user = credential.user;
+
+      if (user == null) {
+        throw Exception('Login नहीं हुआ');
+      }
+
+      if (!mounted) return;
+
+      if (user.email?.toLowerCase() == ownerEmail.toLowerCase()) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const OwnerDashboardPage(),
+          ),
+        );
+      } else {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => const HomePage(),
+          ),
+        );
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        showMessage(context, e.message ?? 'Login असफल हुआ');
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage(context, 'कुछ गलती हुई: $e');
+      }
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -92,195 +123,103 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  Future<void> login() async {
-    final email = emailController.text.trim();
-    final password = passwordController.text;
-
-    if (email.isEmpty || password.isEmpty) {
-      showAppMessage(context, 'Email और Password भरें।');
-      return;
-    }
-
-    setState(() => loading = true);
-
-    try {
-      final credential =
-          await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email,
-        password: password,
-      );
-
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(credential.user!.uid)
-          .get();
-
-      if (!mounted) return;
-
-      if (doc.data()?['role'] != 'customer') {
-        await FirebaseAuth.instance.signOut();
-        if (mounted) {
-          showAppMessage(context, 'यह Customer अकाउंट नहीं है।');
-        }
-        return;
-      }
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const HomePage()),
-      );
-    } on FirebaseAuthException catch (e) {
-      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
-    } catch (e) {
-      if (mounted) {
-        showAppMessage(context, 'Login नहीं हो पाया। इंटरनेट जाँचें।');
-      }
-    } finally {
-      if (mounted) setState(() => loading = false);
-    }
-  }
-
-  Future<void> forgotPassword() async {
-    final email = emailController.text.trim();
-
-    if (email.isEmpty) {
-      showAppMessage(context, 'पहले अपना Email लिखें।');
-      return;
-    }
-
-    try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
-      if (mounted) {
-        showAppMessage(context, 'Password Reset का ईमेल भेज दिया गया है।');
-      }
-    } on FirebaseAuthException catch (e) {
-      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 24,
-                vertical: 16,
-              ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: constraints.maxHeight - 32,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Image.asset(
+                  'assets/images/owner-photo.jpg',
+                  height: 120,
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.restaurant, size: 90),
                 ),
-                child: IntrinsicHeight(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Image.asset(
-                        'assets/images/owner-photo.jpg',
-                        width: 90,
-                        height: 90,
-                        fit: BoxFit.contain,
-                      ),
-                      const SizedBox(height: 10),
-                      const Text(
-                        'ITI FAST FOOD BALA',
-                        style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        defaultWelcomeMessage,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 30),
-                      TextField(
-                        controller: emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        decoration: const InputDecoration(
-                          labelText: 'Email Address',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.email),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      TextField(
-                        controller: passwordController,
-                        obscureText: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Password',
-                          border: OutlineInputBorder(),
-                          prefixIcon: Icon(Icons.lock),
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton(
-                          onPressed: loading ? null : login,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red,
-                            foregroundColor: Colors.white,
-                          ),
-                          child: Text(
-                            loading ? 'PLEASE WAIT...' : 'CUSTOMER LOGIN',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 15),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: OutlinedButton.icon(
-                          onPressed: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const OwnerLoginPage(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.admin_panel_settings),
-                          label: const Text('OWNER LOGIN'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.red,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 18),
-                      TextButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const RegisterPage(),
-                            ),
-                          );
-                        },
-                        child: const Text(
-                          'नया Customer? Create Account',
-                          style: TextStyle(color: Colors.red),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: forgotPassword,
-                        child: const Text('Forgot Password?'),
-                      ),
-                    ],
+                const SizedBox(height: 16),
+                const Text(
+                  'ITI FAST FOOD BALA',
+                  style: TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.deepOrange,
                   ),
                 ),
-              ),
-            );
-          },
+                const SizedBox(height: 8),
+                const Text(
+                  'स्वाद भी, भरोसा भी!',
+                  style: TextStyle(fontSize: 17),
+                ),
+                const SizedBox(height: 30),
+                TextField(
+                  controller: emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(
+                    labelText: 'Email',
+                    prefixIcon: Icon(Icons.email),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: passwordController,
+                  obscureText: hidePassword,
+                  decoration: InputDecoration(
+                    labelText: 'Password',
+                    prefixIcon: const Icon(Icons.lock),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        hidePassword
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                      ),
+                      onPressed: () {
+                        setState(() => hidePassword = !hidePassword);
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: ElevatedButton(
+                    onPressed: isLoading ? null : login,
+                    child: isLoading
+                        ? const CircularProgressIndicator()
+                        : const Text('LOGIN'),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const RegisterPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('नया Account बनाएँ / Register'),
+                ),
+                TextButton(
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const OwnerLoginPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('Owner Login'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -295,115 +234,148 @@ class RegisterPage extends StatefulWidget {
 }
 
 class _RegisterPageState extends State<RegisterPage> {
+  final nameController = TextEditingController();
   final emailController = TextEditingController();
+  final phoneController = TextEditingController();
   final passwordController = TextEditingController();
-  bool loading = false;
 
-  @override
-  void dispose() {
-    emailController.dispose();
-    passwordController.dispose();
-    super.dispose();
-  }
+  bool isLoading = false;
+  bool hidePassword = true;
 
   Future<void> register() async {
+    final name = nameController.text.trim();
     final email = emailController.text.trim();
-    final password = passwordController.text;
+    final phone = phoneController.text.trim();
+    final password = passwordController.text.trim();
 
-    if (email.isEmpty || password.isEmpty) {
-      showAppMessage(context, 'Email और Password भरें।');
+    if (name.isEmpty ||
+        email.isEmpty ||
+        phone.isEmpty ||
+        password.isEmpty) {
+      showMessage(context, 'सभी जानकारी भरें');
       return;
     }
 
     if (password.length < 6) {
-      showAppMessage(context, 'Password कम से कम 6 अक्षर का रखें।');
+      showMessage(context, 'Password कम से कम 6 अक्षर का होना चाहिए');
       return;
     }
 
-    setState(() => loading = true);
+    setState(() => isLoading = true);
 
     try {
-      final credential =
-          await FirebaseAuth.instance.createUserWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      await FirebaseFirestore.instance
-          .collection('users')
-          .doc(credential.user!.uid)
-          .set({
-        'email': email,
-        'role': 'customer',
-        'createdAt': FieldValue.serverTimestamp(),
-      });
+      final user = credential.user;
+
+      if (user != null) {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set({
+          'name': name,
+          'email': email,
+          'phone': phone,
+          'role': 'customer',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
 
       if (!mounted) return;
 
-      Navigator.pushAndRemoveUntil(
-        context,
-        MaterialPageRoute(builder: (_) => const HomePage()),
-        (route) => false,
-      );
+      showMessage(context, 'Registration सफल हुआ। अब Login करें।');
+      Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
-      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
+      if (mounted) {
+        showMessage(context, e.message ?? 'Registration असफल हुआ');
+      }
     } catch (e) {
       if (mounted) {
-        await FirebaseAuth.instance.signOut();
-        showAppMessage(
-          context,
-          'Account बन गया, लेकिन प्रोफाइल सेव नहीं हुई। सहायता लें।',
-        );
+        showMessage(context, 'कुछ गलती हुई: $e');
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) setState(() => isLoading = false);
     }
+  }
+
+  @override
+  void dispose() {
+    nameController.dispose();
+    emailController.dispose();
+    phoneController.dispose();
+    passwordController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Create Customer Account'),
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
-      ),
-      body: Padding(
+      appBar: AppBar(title: const Text('Customer Registration')),
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
             TextField(
+              controller: nameController,
+              decoration: const InputDecoration(
+                labelText: 'पूरा नाम',
+                prefixIcon: Icon(Icons.person),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 15),
+            TextField(
               controller: emailController,
               keyboardType: TextInputType.emailAddress,
               decoration: const InputDecoration(
-                labelText: 'Email Address',
-                border: OutlineInputBorder(),
+                labelText: 'Email',
                 prefixIcon: Icon(Icons.email),
+                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 15),
+            TextField(
+              controller: phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(
+                labelText: 'Mobile Number',
+                prefixIcon: Icon(Icons.phone),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 15),
             TextField(
               controller: passwordController,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Password (कम से कम 6 अक्षर)',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.lock),
+              obscureText: hidePassword,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                prefixIcon: const Icon(Icons.lock),
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    hidePassword
+                        ? Icons.visibility
+                        : Icons.visibility_off,
+                  ),
+                  onPressed: () {
+                    setState(() => hidePassword = !hidePassword);
+                  },
+                ),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 25),
             SizedBox(
               width: double.infinity,
-              height: 52,
+              height: 50,
               child: ElevatedButton(
-                onPressed: loading ? null : register,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(
-                  loading ? 'PLEASE WAIT...' : 'CREATE ACCOUNT',
-                ),
+                onPressed: isLoading ? null : register,
+                child: isLoading
+                    ? const CircularProgressIndicator()
+                    : const Text('REGISTER'),
               ),
             ),
           ],
@@ -421,54 +393,44 @@ class OwnerLoginPage extends StatefulWidget {
 }
 
 class _OwnerLoginPageState extends State<OwnerLoginPage> {
-  final emailController = TextEditingController(text: ownerEmail);
+  final emailController = TextEditingController(
+    text: ownerEmail,
+  );
   final passwordController = TextEditingController();
-  bool loading = false;
 
-  @override
-  void dispose() {
-    emailController.dispose();
-    passwordController.dispose();
-    super.dispose();
-  }
+  bool isLoading = false;
+  bool hidePassword = true;
 
   Future<void> ownerLogin() async {
-    final email = emailController.text.trim().toLowerCase();
-    final password = passwordController.text;
+    final email = emailController.text.trim();
+    final password = passwordController.text.trim();
 
-    if (email != ownerEmail) {
-      showAppMessage(context, 'यह Owner Email मान्य नहीं है।');
+    if (email.toLowerCase() != ownerEmail.toLowerCase()) {
+      showMessage(context, 'यह Owner Email नहीं है');
       return;
     }
 
     if (password.isEmpty) {
-      showAppMessage(context, 'Owner Password भरें।');
+      showMessage(context, 'Password भरें');
       return;
     }
 
-    setState(() => loading = true);
+    setState(() => isLoading = true);
 
     try {
-      final credential =
-          await FirebaseAuth.instance.signInWithEmailAndPassword(
+      final credential = await FirebaseAuth.instance
+          .signInWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      final doc = await FirebaseFirestore.instance
-          .collection('users')
-          .doc(credential.user!.uid)
-          .get();
+      if (credential.user?.email?.toLowerCase() !=
+          ownerEmail.toLowerCase()) {
+        await FirebaseAuth.instance.signOut();
+        throw Exception('Owner Login की अनुमति नहीं है');
+      }
 
       if (!mounted) return;
-
-      if (doc.data()?['role'] != 'owner') {
-        await FirebaseAuth.instance.signOut();
-        if (mounted) {
-          showAppMessage(context, 'Owner की अनुमति नहीं मिली।');
-        }
-        return;
-      }
 
       Navigator.pushReplacement(
         context,
@@ -477,34 +439,40 @@ class _OwnerLoginPageState extends State<OwnerLoginPage> {
         ),
       );
     } on FirebaseAuthException catch (e) {
-      if (mounted) showAppMessage(context, firebaseErrorMessage(e));
+      if (mounted) {
+        showMessage(context, e.message ?? 'Owner Login असफल हुआ');
+      }
     } catch (e) {
       if (mounted) {
-        showAppMessage(context, 'Owner Login नहीं हो पाया।');
+        showMessage(context, 'Login में गलती हुई: $e');
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) setState(() => isLoading = false);
     }
+  }
+
+  @override
+  void dispose() {
+    emailController.dispose();
+    passwordController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Owner Login'),
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
-      ),
+      appBar: AppBar(title: const Text('Owner Login')),
       body: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             const Icon(
               Icons.admin_panel_settings,
-              size: 75,
-              color: Colors.red,
+              size: 85,
+              color: Colors.deepOrange,
             ),
-            const SizedBox(height: 25),
+            const SizedBox(height: 20),
             TextField(
               controller: emailController,
               keyboardType: TextInputType.emailAddress,
@@ -516,25 +484,31 @@ class _OwnerLoginPageState extends State<OwnerLoginPage> {
             const SizedBox(height: 15),
             TextField(
               controller: passwordController,
-              obscureText: true,
-              decoration: const InputDecoration(
-                labelText: 'Owner Password',
-                border: OutlineInputBorder(),
+              obscureText: hidePassword,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                border: const OutlineInputBorder(),
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    hidePassword
+                        ? Icons.visibility
+                        : Icons.visibility_off,
+                  ),
+                  onPressed: () {
+                    setState(() => hidePassword = !hidePassword);
+                  },
+                ),
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 25),
             SizedBox(
               width: double.infinity,
-              height: 52,
+              height: 50,
               child: ElevatedButton(
-                onPressed: loading ? null : ownerLogin,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(
-                  loading ? 'PLEASE WAIT...' : 'OWNER LOGIN',
-                ),
+                onPressed: isLoading ? null : ownerLogin,
+                child: isLoading
+                    ? const CircularProgressIndicator()
+                    : const Text('OWNER LOGIN'),
               ),
             ),
           ],
@@ -554,371 +528,499 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final Map<String, int> cart = {};
 
+  bool shopOpen = true;
+  bool homeDeliveryEnabled = true;
+
   int get totalItems =>
       cart.values.fold(0, (sum, quantity) => sum + quantity);
 
-  int get totalPrice {
-    int total = 0;
-    for (final item in menuItems) {
-      total += item.price * (cart[item.id] ?? 0);
-    }
-    return total;
-  }
-
-  void changeQuantity(String id, int change) {
+  void updateQuantity(String id, int change) {
     setState(() {
-      final newQuantity = (cart[id] ?? 0) + change;
-      if (newQuantity <= 0) {
+      final current = cart[id] ?? 0;
+      final updated = current + change;
+
+      if (updated <= 0) {
         cart.remove(id);
       } else {
-        cart[id] = newQuantity;
+        cart[id] = updated;
       }
     });
   }
 
-  Future<void> logout() async {
-    await FirebaseAuth.instance.signOut();
-    if (!mounted) return;
+  Future<void> loadShopSettings() async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('shop_config')
+          .doc('settings')
+          .get();
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (_) => const LoginPage()),
-      (route) => false,
-    );
+      if (!mounted || !doc.exists) return;
+
+      final data = doc.data()!;
+
+      setState(() {
+        shopOpen = data['shopOpen'] as bool? ?? true;
+        homeDeliveryEnabled =
+            data['homeDeliveryEnabled'] as bool? ?? true;
+      });
+    } catch (_) {}
   }
 
-  void showMessage(String message) {
-    showAppMessage(context, message);
+  Stream<DocumentSnapshot<Map<String, dynamic>>> get welcomeStream {
+    return FirebaseFirestore.instance
+        .collection('shop_config')
+        .doc('settings')
+        .snapshots();
   }
 
-  void openOrders() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const CustomerOrdersPage(),
-      ),
-    );
+  @override
+  void initState() {
+    super.initState();
+    loadShopSettings();
   }
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('shop_config')
-          .doc('settings')
-          .snapshots(),
-      builder: (context, configSnapshot) {
-        final config = configSnapshot.data?.data() ?? {};
-
-        final shopOpen = config['shopOpen'] is bool
-            ? config['shopOpen'] as bool
-            : true;
-
-        final homeDeliveryEnabled =
-            config['homeDeliveryEnabled'] is bool
-                ? config['homeDeliveryEnabled'] as bool
-                : true;
-
-        final savedWelcome = config['welcomeMessage'];
-        final welcomeMessage =
-            savedWelcome is String && savedWelcome.trim().isNotEmpty
-                ? savedWelcome.trim()
-                : defaultWelcomeMessage;
-
-        final availableItems =
-            menuItems.where((item) => item.isAvailable).toList();
-
-        final availableTotalItems = availableItems.fold<int>(
-          0,
-          (sum, item) => sum + (cart[item.id] ?? 0),
-        );
-
-        final availableTotalPrice = availableItems.fold<int>(
-          0,
-          (sum, item) =>
-              sum + item.price * (cart[item.id] ?? 0),
-        );
-
-        return Scaffold(
-          appBar: AppBar(
-            toolbarHeight: 60,
-            title: Row(
-              children: [
-                Image.asset(
-                  'assets/images/owner-photo.jpg',
-                  width: 42,
-                  height: 42,
-                  fit: BoxFit.contain,
-                ),
-                const SizedBox(width: 9),
-                const Expanded(
-                  child: Text(
-                    'ITI FAST FOOD BALA',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text(
+          'ITI FAST FOOD BALA',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.notifications),
+            onPressed: () {
+              showMessage(context, 'अभी कोई नई Notification नहीं है');
+            },
+          ),
+          PopupMenuButton<String>(
+            onSelected: (value) async {
+              if (value == 'orders') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const CustomerOrdersPage(),
                   ),
-                ),
-              ],
-            ),
-            actions: [
-              IconButton(
-                onPressed: () => showMessage('Notifications जल्द आएंगे'),
-                icon: const Icon(Icons.notifications_none),
+                );
+              } else if (value == 'prime' || value == 'prime_plus') {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const CustomerSubscriptionPage(),
+                  ),
+                );
+              } else if (value == 'account') {
+                final user = FirebaseAuth.instance.currentUser;
+                showMessage(
+                  context,
+                  'Login Email: ${user?.email ?? 'Unknown'}',
+                );
+              } else if (value == 'help') {
+                showMessage(
+                  context,
+                  'Help & Support के लिए दुकान से संपर्क करें।',
+                );
+              } else if (value == 'logout') {
+                await FirebaseAuth.instance.signOut();
+                if (!context.mounted) return;
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const LoginPage(),
+                  ),
+                  (route) => false,
+                );
+              }
+            },
+            itemBuilder: (context) => const [
+              PopupMenuItem(
+                value: 'account',
+                child: Text('Account Details'),
               ),
-              PopupMenuButton<String>(
-                onSelected: (value) async {
-                  if (value == 'Logout') {
-                    await logout();
-                  } else if (value == 'Prime' ||
-                      value == 'Prime Plus') {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => const CustomerSubscriptionPage(),
-                      ),
-                    );
-                  } else if (value == 'My Order Status' ||
-                      value == 'My Order History') {
-                    openOrders();
-                  } else if (value == 'Account Details') {
-                    showMessage(
-                      FirebaseAuth.instance.currentUser?.email ??
-                          'Account जानकारी उपलब्ध नहीं है।',
-                    );
-                  } else {
-                    showMessage('$value जल्द आएगा');
-                  }
-                },
-                itemBuilder: (context) => const [
-                  PopupMenuItem(
-                    value: 'Account Details',
-                    child: Text('Account Details'),
-                  ),
-                  PopupMenuItem(
-                    value: 'My Order Status',
-                    child: Text('My Order Status'),
-                  ),
-                  PopupMenuItem(
-                    value: 'My Order History',
-                    child: Text('My Order History'),
-                  ),
-                  PopupMenuItem(
-                    value: 'Prime',
-                    child: Text('Prime'),
-                  ),
-                  PopupMenuItem(
-                    value: 'Prime Plus',
-                    child: Text('Prime Plus'),
-                  ),
-                  PopupMenuItem(
-                    value: 'Help & Support',
-                    child: Text('Help & Support'),
-                  ),
-                  PopupMenuItem(
-                    value: 'Logout',
-                    child: Text('Logout'),
-                  ),
-                ],
+              PopupMenuItem(
+                value: 'orders',
+                child: Text('My Order Status / History'),
+              ),
+              PopupMenuItem(
+                value: 'prime',
+                child: Text('Prime Membership'),
+              ),
+              PopupMenuItem(
+                value: 'prime_plus',
+                child: Text('Prime Plus Membership'),
+              ),
+              PopupMenuItem(
+                value: 'help',
+                child: Text('Help & Support'),
+              ),
+              PopupMenuItem(
+                value: 'logout',
+                child: Text('Logout'),
               ),
             ],
           ),
-          body: Column(
+        ],
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: welcomeStream,
+        builder: (context, settingsSnapshot) {
+          final settings = settingsSnapshot.data?.data() ?? {};
+
+          final welcomeMessage =
+              settings['welcomeMessage']?.toString().trim().isNotEmpty ==
+                      true
+                  ? settings['welcomeMessage'].toString()
+                  : defaultWelcomeMessage;
+
+          final isShopOpen =
+              settings['shopOpen'] as bool? ?? shopOpen;
+
+          final isDeliveryEnabled =
+              settings['homeDeliveryEnabled'] as bool? ??
+                  homeDeliveryEnabled;
+
+          return Column(
             children: [
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                color: Colors.red.shade50,
-                child: Column(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.asset(
-                        'assets/images/hero-chef.png',
-                        height: 145,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      welcomeMessage,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        height: 1.5,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          shopOpen ? Icons.check_circle : Icons.cancel,
-                          color: shopOpen ? Colors.green : Colors.red,
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(15),
+                        child: Image.asset(
+                          'assets/images/hero-chef.png',
+                          height: 155,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) =>
+                              Container(
+                            height: 120,
+                            color: Colors.orange.shade100,
+                            child: const Icon(
+                              Icons.restaurant,
+                              size: 65,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 6),
-                        Text(
-                          shopOpen ? 'SHOP OPEN' : 'SHOP CLOSED',
-                          style: TextStyle(
-                            color: shopOpen ? Colors.green : Colors.red,
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(15),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          welcomeMessage,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ],
-                    ),
-                    const Text('समय: शाम 4 बजे से रात 8 बजे तक'),
-                    const SizedBox(height: 4),
-                    Text(
-                      homeDeliveryEnabled
-                          ? 'Home Delivery उपलब्ध है'
-                          : 'Home Delivery फिलहाल बंद है',
-                      style: TextStyle(
-                        color: homeDeliveryEnabled
-                            ? Colors.green
-                            : Colors.red,
-                        fontWeight: FontWeight.w600,
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Our Food Menu',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: availableItems.isEmpty
-                    ? const Center(
-                        child: Text('अभी कोई Food Item उपलब्ध नहीं है।'),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        itemCount: availableItems.length,
-                        itemBuilder: (context, index) {
-                          final item = availableItems[index];
-                          final quantity = cart[item.id] ?? 0;
-
-                          return Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(9),
-                              child: Row(
-                                children: [
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: Image.asset(
-                                      item.image,
-                                      width: 88,
-                                      height: 82,
-                                      fit: BoxFit.cover,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          item.name,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        Text(
-                                          '₹${item.price}',
-                                          style: const TextStyle(
-                                            color: Colors.red,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  IconButton(
-                                    onPressed: quantity > 0
-                                        ? () => changeQuantity(item.id, -1)
-                                        : null,
-                                    icon: const Icon(
-                                      Icons.remove_circle_outline,
-                                    ),
-                                  ),
-                                  Text('$quantity'),
-                                  IconButton(
-                                    onPressed: () =>
-                                        changeQuantity(item.id, 1),
-                                    icon: const Icon(
-                                      Icons.add_circle,
-                                      color: Colors.red,
-                                    ),
-                                  ),
-                                ],
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: isShopOpen
+                              ? Colors.green.shade100
+                              : Colors.red.shade100,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Column(
+                          children: [
+                            Text(
+                              isShopOpen ? 'SHOP OPEN' : 'SHOP CLOSED',
+                              style: TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.bold,
+                                color: isShopOpen
+                                    ? Colors.green.shade900
+                                    : Colors.red.shade900,
                               ),
                             ),
+                            const SizedBox(height: 4),
+                            const Text(
+                              'समय: शाम 4 बजे से रात 8 बजे तक',
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              isDeliveryEnabled
+                                  ? 'Home Delivery उपलब्ध है'
+                                  : 'Home Delivery अभी बंद है',
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Our Food Menu',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                        stream: FirebaseFirestore.instance
+                            .collection('menu_items')
+                            .orderBy('createdAt')
+                            .snapshots(),
+                        builder: (context, menuSnapshot) {
+                          if (menuSnapshot.hasError) {
+                            return const Text(
+                              'Menu लोड नहीं हुआ। कृपया बाद में कोशिश करें।',
+                            );
+                          }
+
+                          if (menuSnapshot.connectionState ==
+                                  ConnectionState.waiting &&
+                              !menuSnapshot.hasData) {
+                            return const Center(
+                              child: CircularProgressIndicator(),
+                            );
+                          }
+
+                          final menuDocs = menuSnapshot.data?.docs ?? [];
+
+                          final availableItems = menuDocs.where((doc) {
+                            return doc.data()['isAvailable'] != false;
+                          }).toList();
+
+                          if (availableItems.isEmpty) {
+                            return const Padding(
+                              padding: EdgeInsets.all(20),
+                              child: Text(
+                                'अभी Menu में कोई Food Item उपलब्ध नहीं है।',
+                                textAlign: TextAlign.center,
+                              ),
+                            );
+                          }
+
+                          return Column(
+                            children: availableItems.map((doc) {
+                              final data = doc.data();
+                              final id = doc.id;
+                              final name =
+                                  data['name']?.toString() ?? 'Food Item';
+                              final description =
+                                  data['description']?.toString() ?? '';
+                              final price =
+                                  (data['price'] as num?)?.round() ?? 0;
+                              final quantity = cart[id] ?? 0;
+                              final imageBase64 =
+                                  data['imageBase64']?.toString() ?? '';
+                              final imagePath =
+                                  data['image']?.toString() ?? '';
+
+                              Widget foodImage;
+
+                              if (imageBase64.isNotEmpty) {
+                                try {
+                                  foodImage = Image.memory(
+                                    UriData.parse(
+                                      'data:image/png;base64,$imageBase64',
+                                    ).contentAsBytes(),
+                                    width: 90,
+                                    height: 90,
+                                    fit: BoxFit.cover,
+                                  );
+                                } catch (_) {
+                                  foodImage = const Icon(
+                                    Icons.fastfood,
+                                    size: 55,
+                                  );
+                                }
+                              } else if (imagePath.startsWith('assets/')) {
+                                foodImage = Image.asset(
+                                  imagePath,
+                                  width: 90,
+                                  height: 90,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const Icon(
+                                    Icons.fastfood,
+                                    size: 55,
+                                  ),
+                                );
+                              } else {
+                                foodImage = const Icon(
+                                  Icons.fastfood,
+                                  size: 55,
+                                );
+                              }
+
+                              return Card(
+                                margin: const EdgeInsets.only(bottom: 10),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(10),
+                                  child: Row(
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius:
+                                            BorderRadius.circular(10),
+                                        child: SizedBox(
+                                          width: 90,
+                                          height: 90,
+                                          child: foodImage,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              name,
+                                              style: const TextStyle(
+                                                fontSize: 17,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            if (description.isNotEmpty)
+                                              Text(description),
+                                            const SizedBox(height: 5),
+                                            Text(
+                                              '₹$price',
+                                              style: const TextStyle(
+                                                fontSize: 16,
+                                                color: Colors.deepOrange,
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Column(
+                                        children: [
+                                          IconButton(
+                                            onPressed: quantity > 0
+                                                ? () => updateQuantity(
+                                                      id,
+                                                      -1,
+                                                    )
+                                                : null,
+                                            icon: const Icon(
+                                              Icons.remove_circle_outline,
+                                            ),
+                                          ),
+                                          Text(
+                                            '$quantity',
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          IconButton(
+                                            onPressed: () =>
+                                                updateQuantity(id, 1),
+                                            icon: const Icon(
+                                              Icons.add_circle,
+                                              color: Colors.green,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }).toList(),
                           );
                         },
                       ),
-              ),
-            ],
-          ),
-          bottomNavigationBar: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: SizedBox(
-                height: 52,
-                child: ElevatedButton(
-                  onPressed: availableTotalItems > 0 && shopOpen
-                      ? () {
-                          final orderItems = availableItems
-                              .where((item) => (cart[item.id] ?? 0) > 0)
-                              .map(
-                                (item) => {
-                                  'id': item.id,
-                                  'name': item.name,
-                                  'price': item.price,
-                                  'quantity': cart[item.id]!,
-                                },
-                              )
-                              .toList();
-
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => CheckoutPage(
-                                totalItems: availableTotalItems,
-                                totalPrice: availableTotalPrice,
-                                items: orderItems,
-                              ),
-                            ),
-                          );
-                        }
-                      : null,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: Text(
-                    !shopOpen
-                        ? 'SHOP CLOSED'
-                        : 'ORDER ($availableTotalItems Items) ₹$availableTotalPrice',
+                    ],
                   ),
                 ),
               ),
-            ),
-          ),
-        );
-      },
+            ],
+          );
+        },
+      ),
     );
+  }
+}
+
+              bottomNavigationBar: StreamBuilder<
+                  QuerySnapshot<Map<String, dynamic>>>(
+                stream: FirebaseFirestore.instance
+                    .collection('menu_items')
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  int totalPrice = 0;
+
+                  if (snapshot.hasData) {
+                    final docs = snapshot.data!.docs;
+
+                    for (final entry in cart.entries) {
+                      for (final doc in docs) {
+                        if (doc.id == entry.key &&
+                            doc.data()['isAvailable'] != false) {
+                          final price =
+                              (doc.data()['price'] as num?)?.round() ?? 0;
+                          totalPrice += price * entry.value;
+                          break;
+                        }
+                      }
+                    }
+                  }
+
+                  return SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: SizedBox(
+                        width: double.infinity,
+                        height: 52,
+                        child: ElevatedButton(
+                          onPressed: !isShopOpen ||
+                                  totalItems == 0 ||
+                                  totalPrice == 0
+                              ? null
+                              : () {
+                                  final selectedItems = cart.entries
+                                      .where((entry) => entry.value > 0)
+                                      .map((entry) {
+                                    return {
+                                      'id': entry.key,
+                                      'quantity': entry.value,
+                                    };
+                                  }).toList();
+
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => CheckoutPage(
+                                        totalItems: totalItems,
+                                        totalPrice: totalPrice,
+                                        items: selectedItems,
+                                      ),
+                                    ),
+                                  );
+                                },
+                          child: Text(
+                            !isShopOpen
+                                ? 'दुकान बंद है'
+                                : totalItems == 0
+                                    ? 'पहले Food चुनें'
+                                    : 'Order करें • $totalItems Items • ₹$totalPrice',
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      );
+    }
   }
 }
