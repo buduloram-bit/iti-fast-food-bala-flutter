@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'owner_payment_settings_page.dart';
 import 'daily_ledger_page.dart';
 import 'orders_management_page.dart';
+import 'subscription_management_page.dart';
 
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
@@ -28,7 +29,9 @@ class OwnerDashboardPage extends StatelessWidget {
           SnackBar(
             content: Text(
               field == 'shopOpen'
-                  ? (value ? 'Shop OPEN कर दी गई।' : 'Shop CLOSED कर दी गई।')
+                  ? (value
+                      ? 'Shop OPEN कर दी गई।'
+                      : 'Shop CLOSED कर दी गई।')
                   : (value
                       ? 'Home Delivery ON कर दी गई।'
                       : 'Home Delivery OFF कर दी गई।'),
@@ -173,6 +176,36 @@ class OwnerDashboardPage extends StatelessWidget {
                       MaterialPageRoute(
                         builder: (context) =>
                             const OrdersManagementPage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              // Membership Management
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.workspace_premium,
+                    color: Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Membership Management',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'Prime और Prime Plus Requests Verify, Reject और Activate करें',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const SubscriptionManagementPage(),
                       ),
                     );
                   },
