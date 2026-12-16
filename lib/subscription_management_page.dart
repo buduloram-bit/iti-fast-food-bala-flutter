@@ -35,7 +35,7 @@ class _SubscriptionManagementPageState
     required String customerUid,
     required String planId,
     String paymentMethod = 'MANUAL',
-    DocumentReference? requestRef,
+    DocumentReference<Map<String, dynamic>>? requestRef,
   }) async {
     if (FirebaseAuth.instance.currentUser?.uid != ownerUid) {
       throw Exception('केवल Owner Membership Activate कर सकता है।');
