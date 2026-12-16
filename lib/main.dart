@@ -972,7 +972,7 @@ class _HomePageState extends State<HomePage> {
                         width: double.infinity,
                         height: 52,
                         child: ElevatedButton(
-                          onPressed: onPressed: !shopOpen ||
+                             onPressed: !shopOpen ||
                                   totalItems == 0 ||
                                   totalPrice == 0
                               ? null
