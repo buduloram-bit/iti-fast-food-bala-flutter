@@ -1,8 +1,5 @@
 
-import 'dart:io';
-
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -27,32 +24,77 @@ class _CheckoutPageState extends State<CheckoutPage> {
   final mobileController = TextEditingController();
   final addressController = TextEditingController();
   final timeController = TextEditingController();
+  final utrController = TextEditingController();
 
   String orderType = 'Pickup';
   String paymentMethod = 'Cash on Pickup';
 
-  File? paymentScreenshot;
   bool loading = false;
 
   final String upiId = '6372892830-3@ybl';
 
-  Future<void> chooseScreenshot() async {
-    try {
-      final picker = ImagePicker();
+  int get foodSubtotal => widget.totalPrice;
 
-      final image = await picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 80,
-      );
+  Future<Map<String, dynamic>> getMembership() async {
+    final user = FirebaseAuth.instance.currentUser!;
 
-      if (image != null && mounted) {
-        setState(() {
-          paymentScreenshot = File(image.path);
-        });
-      }
-    } catch (e) {
-      showMessage('Screenshot नहीं चुना जा सका।');
+    final doc = await FirebaseFirestore.instance
+        .collection('subscriptions')
+        .doc(user.uid)
+        .get();
+
+    if (!doc.exists) {
+      return {
+        'planId': 'none',
+        'discount': 0,
+        'deliveryFree': false,
+      };
     }
+
+    final data = doc.data()!;
+    final expiry = data['expiresAt'];
+
+    if (data['active'] != true ||
+        expiry is! Timestamp ||
+        !expiry.toDate().isAfter(DateTime.now())) {
+      return {
+        'planId': 'none',
+        'discount': 0,
+        'deliveryFree': false,
+      };
+    }
+
+    final planId = data['planId'];
+
+    if (planId == 'prime_plus') {
+      return {
+        'planId': 'prime_plus',
+        'discount': foodSubtotal > 100 ? 20 : 0,
+        'deliveryFree': true,
+      };
+    }
+
+    if (planId == 'prime') {
+      return {
+        'planId': 'prime',
+        'discount': foodSubtotal >= 200 ? 10 : 0,
+        'deliveryFree': true,
+      };
+    }
+
+    return {
+      'planId': 'none',
+      'discount': 0,
+      'deliveryFree': false,
+    };
+  }
+
+  int calculateDeliveryCharge(bool deliveryFree) {
+    if (orderType != 'Home Delivery' || deliveryFree) {
+      return 0;
+    }
+
+    return 20;
   }
 
   void showMessage(String message) {
@@ -76,6 +118,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     final name = nameController.text.trim();
     final mobile = mobileController.text.trim();
     final address = addressController.text.trim();
+    final utr = utrController.text.trim();
 
     if (name.isEmpty || mobile.isEmpty) {
       showMessage('नाम और मोबाइल नंबर भरें।');
@@ -87,82 +130,145 @@ class _CheckoutPageState extends State<CheckoutPage> {
       return;
     }
 
-    if (widget.items.isEmpty || widget.totalPrice <= 0) {
+    if (widget.items.isEmpty || foodSubtotal <= 0) {
       showMessage('आपका Cart खाली है।');
       return;
     }
 
-    if (orderType == 'Home Delivery' && address.isEmpty) {
-      showMessage('पूरा Delivery Address भरें।');
-      return;
+    if (orderType == 'Home Delivery') {
+      if (foodSubtotal <= 200) {
+        showMessage(
+          'Home Delivery के लिए Food Subtotal ₹200 से अधिक होना चाहिए।',
+        );
+        return;
+      }
+
+      if (address.isEmpty) {
+        showMessage('पूरा Delivery Address भरें।');
+        return;
+      }
+
+      if (paymentMethod != 'Online Payment') {
+        showMessage('Home Delivery में UPI Online Payment जरूरी है।');
+        return;
+      }
+
+      if (utr.isEmpty) {
+        showMessage('UPI Transaction ID / UTR भरें।');
+        return;
+      }
     }
 
-    if (paymentMethod == 'Online Payment' &&
-        paymentScreenshot == null) {
-      showMessage('Payment Screenshot चुनें।');
+    if (paymentMethod == 'Online Payment' && utr.isEmpty) {
+      showMessage('UPI Transaction ID / UTR भरें।');
       return;
     }
 
     setState(() => loading = true);
 
     try {
+      final firestore = FirebaseFirestore.instance;
+
+      // दुकान और Delivery की वर्तमान स्थिति जाँचें।
+      final shopDoc = await firestore
+          .collection('settings')
+          .doc('shop_config')
+          .get();
+
+      final shopData = shopDoc.data();
+
+      if (shopData == null || shopData['shopOpen'] != true) {
+        throw Exception('SHOP_CLOSED');
+      }
+
+      if (orderType == 'Home Delivery' &&
+          shopData['homeDeliveryEnabled'] != true) {
+        throw Exception('DELIVERY_DISABLED');
+      }
+
+      // सक्रिय Membership और छूट जाँचें।
+      final membership = await getMembership();
+
+      final discount = membership['discount'] as int;
+      final deliveryFree = membership['deliveryFree'] as bool;
+
+      final deliveryCharge =
+          calculateDeliveryCharge(deliveryFree);
+
+      final grandTotal =
+          foodSubtotal + deliveryCharge - discount;
+
+      final paymentStatus =
+          paymentMethod == 'Online Payment'
+              ? 'PENDING_VERIFICATION'
+              : 'PENDING';
+
       final orderData = {
         'customerId': user.uid,
         'customerEmail': user.email ?? '',
         'customerName': name,
         'mobile': mobile,
-        'address': orderType == 'Home Delivery' ? address : '',
+        'address':
+            orderType == 'Home Delivery' ? address : '',
         'orderType': orderType,
         'orderTime': timeController.text.trim(),
         'paymentMethod': paymentMethod,
-        'paymentStatus': paymentMethod == 'Online Payment'
-            ? 'PENDING_VERIFICATION'
-            : 'PENDING',
-        'paymentScreenshotUploaded': false,
+        'paymentStatus': paymentStatus,
+        'transactionId':
+            paymentMethod == 'Online Payment' ? utr : '',
+        'utr': paymentMethod == 'Online Payment' ? utr : '',
         'items': widget.items,
         'totalItems': widget.totalItems,
-        'totalPrice': widget.totalPrice,
+        'foodSubtotal': foodSubtotal,
+        'membershipPlan': membership['planId'],
+        'membershipDiscount': discount,
+        'deliveryCharge': deliveryCharge,
+        'totalPrice': grandTotal,
+        'grandTotal': grandTotal,
         'status': 'NEW',
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      final firestore = FirebaseFirestore.instance;
+      final counterRef = firestore
+          .collection('counters')
+          .doc('orders');
 
-final counterRef = firestore
-    .collection('counters')
-    .doc('orders');
+      final orderRef = firestore
+          .collection('orders')
+          .doc();
 
-final orderRef = firestore
-    .collection('orders')
-    .doc();
+      late String orderNumber;
 
-late String orderNumber;
+      await firestore.runTransaction((transaction) async {
+        final counterSnapshot =
+            await transaction.get(counterRef);
 
-await firestore.runTransaction((transaction) async {
-  final counterSnapshot = await transaction.get(counterRef);
+        if (!counterSnapshot.exists) {
+          throw Exception('ORDER_COUNTER_MISSING');
+        }
 
-  if (!counterSnapshot.exists) {
-    throw Exception('Order counter नहीं मिला।');
-  }
+        final currentNumber =
+            (counterSnapshot.data()?['lastNumber'] as num?)
+                    ?.toInt() ??
+                0;
 
-  final currentNumber =
-      (counterSnapshot.data()?['lastNumber'] as num?)?.toInt() ?? 0;
+        final nextNumber = currentNumber + 1;
 
-  final nextNumber = currentNumber + 1;
+        orderNumber =
+            'ITI-${nextNumber.toString().padLeft(3, '0')}';
 
-  orderNumber = 'ITI-${nextNumber.toString().padLeft(3, '0')}';
+        transaction.update(counterRef, {
+          'lastNumber': nextNumber,
+        });
 
-  transaction.update(counterRef, {
-    'lastNumber': nextNumber,
-  });
+        transaction.set(orderRef, {
+          ...orderData,
+          'orderNumber': orderNumber,
+          'orderSequence': nextNumber,
+        });
+      });
 
-  transaction.set(orderRef, {
-    ...orderData,
-    'orderNumber': orderNumber,
-    'orderSequence': nextNumber,
-  });
-});
       if (!mounted) return;
 
       await showDialog(
@@ -170,9 +276,13 @@ await firestore.runTransaction((transaction) async {
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
           title: const Text('Order सफलतापूर्वक भेजा गया!'),
-          content: const Text(
-            'आपका Order दुकान पर पहुँच गया है। '
-            'Owner से Payment और Order की पुष्टि कर लें।',
+          content: Text(
+            'Order Number: $orderNumber\n\n'
+            'Food Subtotal: ₹$foodSubtotal\n'
+            'Membership Discount: ₹$discount\n'
+            'Delivery Charge: ₹$deliveryCharge\n'
+            'Grand Total: ₹$grandTotal\n\n'
+            'Payment Owner द्वारा Verify होने के बाद Confirm होगा।',
           ),
           actions: [
             TextButton(
@@ -193,7 +303,15 @@ await firestore.runTransaction((transaction) async {
             : 'Order सेव नहीं हुआ। इंटरनेट जाँचें।',
       );
     } catch (e) {
-      showMessage('Order भेजने में गलती हुई। दोबारा कोशिश करें।');
+      if (e.toString().contains('SHOP_CLOSED')) {
+        showMessage('दुकान अभी बंद है। Order नहीं लिया जा सकता।');
+      } else if (e.toString().contains('DELIVERY_DISABLED')) {
+        showMessage('अभी Home Delivery बंद है। Pickup चुनें।');
+      } else if (e.toString().contains('ORDER_COUNTER_MISSING')) {
+        showMessage('Order Counter नहीं मिला। Owner से संपर्क करें।');
+      } else {
+        showMessage('Order भेजने में गलती हुई। दोबारा कोशिश करें।');
+      }
     } finally {
       if (mounted) {
         setState(() => loading = false);
@@ -207,15 +325,12 @@ await firestore.runTransaction((transaction) async {
     mobileController.dispose();
     addressController.dispose();
     timeController.dispose();
+    utrController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final paymentOptions = orderType == 'Pickup'
-        ? ['Cash on Pickup', 'Online Payment']
-        : ['Cash on Delivery', 'Online Payment'];
-
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
@@ -225,250 +340,269 @@ await firestore.runTransaction((transaction) async {
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Order Summary',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
+        child: FutureBuilder<Map<String, dynamic>>(
+          future: getMembership(),
+          builder: (context, snapshot) {
+            final membership = snapshot.data ??
+                {
+                  'planId': 'none',
+                  'discount': 0,
+                  'deliveryFree': false,
+                };
 
-            ...widget.items.map((item) {
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text(
-                  '${item['name']} x ${item['quantity']}'
-                  '  =  ₹${(item['price'] as int) * (item['quantity'] as int)}',
-                ),
-              );
-            }),
+            final discount = membership['discount'] as int;
+            final deliveryFree =
+                membership['deliveryFree'] as bool;
 
-            const Divider(height: 25),
+            final deliveryCharge =
+                calculateDeliveryCharge(deliveryFree);
 
-            Text('Total Items: ${widget.totalItems}'),
-            Text(
-              'Total Amount: ₹${widget.totalPrice}',
-              style: const TextStyle(
-                fontSize: 20,
-                color: Colors.red,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
+            final grandTotal =
+                foodSubtotal + deliveryCharge - discount;
 
-            const Divider(height: 30),
-
-            const Text(
-              'Customer Details',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            TextField(
-              controller: nameController,
-              decoration: const InputDecoration(
-                labelText: 'Customer Name',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            TextField(
-              controller: mobileController,
-              keyboardType: TextInputType.phone,
-              maxLength: 10,
-              decoration: const InputDecoration(
-                labelText: '10 Digit Mobile Number',
-                border: OutlineInputBorder(),
-              ),
-            ),
-
-            const SizedBox(height: 12),
-
-            const Text(
-              'Order Type',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-
-            RadioListTile<String>(
-              title: const Text('Pickup'),
-              value: 'Pickup',
-              groupValue: orderType,
-              onChanged: loading
-                  ? null
-                  : (value) {
-                      setState(() {
-                        orderType = value!;
-                        paymentMethod = 'Cash on Pickup';
-                      });
-                    },
-            ),
-
-            RadioListTile<String>(
-              title: const Text('Home Delivery'),
-              value: 'Home Delivery',
-              groupValue: orderType,
-              onChanged: loading
-                  ? null
-                  : (value) {
-                      setState(() {
-                        orderType = value!;
-                        paymentMethod = 'Cash on Delivery';
-                      });
-                    },
-            ),
-
-            if (orderType == 'Home Delivery') ...[
-              TextField(
-                controller: addressController,
-                maxLines: 3,
-                decoration: const InputDecoration(
-                  labelText: 'Full Delivery Address',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
-
-            TextField(
-              controller: timeController,
-              decoration: const InputDecoration(
-                labelText: 'Preferred Order Time',
-                hintText: 'Example: 5:00 PM',
-                border: OutlineInputBorder(),
-              ),
-            ),
-
-            const Divider(height: 30),
-
-            const Text(
-              'Payment Method',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            ...paymentOptions.map((option) {
-              return RadioListTile<String>(
-                title: Text(option),
-                value: option,
-                groupValue: paymentMethod,
-                onChanged: loading
-                    ? null
-                    : (value) {
-                        setState(() {
-                          paymentMethod = value!;
-                        });
-                      },
-              );
-            }),
-
-            if (paymentMethod == 'Online Payment') ...[
-              const SizedBox(height: 10),
-
-              const Text(
-                'UPI Payment',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 8),
-
-              SelectableText(
-                'UPI ID: $upiId',
-                style: const TextStyle(
-                  fontSize: 17,
-                  color: Colors.red,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              const Text(
-                'Payment करने के बाद Screenshot चुनें:',
-              ),
-
-              const SizedBox(height: 10),
-
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: loading ? null : chooseScreenshot,
-                  icon: const Icon(Icons.upload_file),
-                  label: const Text('Choose Payment Screenshot'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.red,
-                    foregroundColor: Colors.white,
-                  ),
-                ),
-              ),
-
-              if (paymentScreenshot != null) ...[
-                const SizedBox(height: 12),
-
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 const Text(
-                  'Selected Screenshot (इस मोबाइल पर):',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-
-                const SizedBox(height: 8),
-
-                Image.file(
-                  paymentScreenshot!,
-                  height: 180,
-                  width: double.infinity,
-                  fit: BoxFit.contain,
-                ),
-
-                TextButton.icon(
-                  onPressed: loading
-                      ? null
-                      : () {
-                          setState(() {
-                            paymentScreenshot = null;
-                          });
-                        },
-                  icon: const Icon(Icons.delete, color: Colors.red),
-                  label: const Text(
-                    'Remove Screenshot',
-                    style: TextStyle(color: Colors.red),
-                  ),
-                ),
-              ],
-            ],
-
-            const SizedBox(height: 25),
-
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: ElevatedButton(
-                onPressed: loading ? null : confirmOrder,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                ),
-                child: Text(
-                  loading ? 'SENDING ORDER...' : 'CONFIRM ORDER',
-                  style: const TextStyle(
-                    fontSize: 18,
+                  'Order Summary',
+                  style: TextStyle(
+                    fontSize: 21,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-              ),
-            ),
+                const SizedBox(height: 10),
 
-            const SizedBox(height: 20),
-          ],
+                ...widget.items.map((item) {
+                  final price = (item['price'] as num).toInt();
+                  final quantity =
+                      (item['quantity'] as num).toInt();
+
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                      '${item['name']} x $quantity = ₹${price * quantity}',
+                    ),
+                  );
+                }),
+
+                const Divider(height: 25),
+
+                Text('Total Items: ${widget.totalItems}'),
+                Text('Food Subtotal: ₹$foodSubtotal'),
+
+                Text(
+                  'Membership: ${membership['planId']}',
+                ),
+
+                Text(
+                  'Membership Discount: -₹$discount',
+                  style: const TextStyle(color: Colors.green),
+                ),
+
+                Text('Delivery Charge: ₹$deliveryCharge'),
+
+                Text(
+                  'Grand Total: ₹$grandTotal',
+                  style: const TextStyle(
+                    fontSize: 21,
+                    color: Colors.red,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const Divider(height: 30),
+
+                const Text(
+                  'Customer Details',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer Name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                TextField(
+                  controller: mobileController,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 10,
+                  decoration: const InputDecoration(
+                    labelText: '10 Digit Mobile Number',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+
+                const SizedBox(height: 12),
+
+                const Text(
+                  'Order Type',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+
+                RadioListTile<String>(
+                  title: const Text('Pickup'),
+                  value: 'Pickup',
+                  groupValue: orderType,
+                  onChanged: loading
+                      ? null
+                      : (value) {
+                          setState(() {
+                            orderType = value!;
+                            paymentMethod = 'Cash on Pickup';
+                          });
+                        },
+                ),
+
+                RadioListTile<String>(
+                  title: Text(
+                    'Home Delivery (Food Subtotal > ₹200)',
+                    style: TextStyle(
+                      color: foodSubtotal > 200
+                          ? Colors.black
+                          : Colors.grey,
+                    ),
+                  ),
+                  value: 'Home Delivery',
+                  groupValue: orderType,
+                  onChanged: loading || foodSubtotal <= 200
+                      ? null
+                      : (value) {
+                          setState(() {
+                            orderType = value!;
+                            paymentMethod = 'Online Payment';
+                          });
+                        },
+                ),
+
+                if (orderType == 'Home Delivery') ...[
+                  TextField(
+                    controller: addressController,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Full Delivery Address',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                TextField(
+                  controller: timeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Preferred Order Time',
+                    hintText: 'Example: 5:00 PM',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+
+                const Divider(height: 30),
+
+                const Text(
+                  'Payment Method',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                if (orderType == 'Pickup') ...[
+                  RadioListTile<String>(
+                    title: const Text('Cash on Pickup'),
+                    value: 'Cash on Pickup',
+                    groupValue: paymentMethod,
+                    onChanged: loading
+                        ? null
+                        : (value) {
+                            setState(() {
+                              paymentMethod = value!;
+                            });
+                          },
+                  ),
+                ],
+
+                RadioListTile<String>(
+                  title: const Text('UPI Online Payment'),
+                  value: 'Online Payment',
+                  groupValue: paymentMethod,
+                  onChanged: loading
+                      ? null
+                      : (value) {
+                          setState(() {
+                            paymentMethod = value!;
+                          });
+                        },
+                ),
+
+                if (paymentMethod == 'Online Payment') ...[
+                  const SizedBox(height: 10),
+                  const Text(
+                    'UPI Payment',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+
+                  SelectableText(
+                    'UPI ID: $upiId',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      color: Colors.red,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  const Text(
+                    'UPI से Payment करने के बाद Transaction ID / UTR भरें।',
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  TextField(
+                    controller: utrController,
+                    decoration: const InputDecoration(
+                      labelText: 'Transaction ID / UTR',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+
+                const SizedBox(height: 25),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    onPressed: loading ? null : confirmOrder,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.red,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: Text(
+                      loading ? 'SENDING ORDER...' : 'CONFIRM ORDER',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+              ],
+            );
+          },
         ),
       ),
     );
