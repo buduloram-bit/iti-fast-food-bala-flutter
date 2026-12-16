@@ -1,11 +1,14 @@
 
-name: Flutter APK Build
+name: Flutter APK and Website Build
 
 on:
   workflow_dispatch:
   push:
     branches:
       - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -20,8 +23,8 @@ jobs:
         with:
           channel: stable
 
-      - name: Create Android platform files
-        run: flutter create --platforms=android --org com.itifastfoodbala --project-name app .
+      - name: Create Android and Web platform files
+        run: flutter create --platforms=android,web --org com.itifastfoodbala --project-name app .
 
       - name: Add Firebase configuration
         run: |
@@ -87,3 +90,29 @@ jobs:
         with:
           name: ITI-FAST-FOOD-BALA-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Build Flutter Website
+        run: flutter build web --release --base-href /iti-fast-food-bala-flutter/
+
+      - name: Upload Website for GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy Website
+        id: deployment
+        uses: actions/deploy-pages@v4
+        
