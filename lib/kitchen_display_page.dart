@@ -27,11 +27,29 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
       _orderSubscription;
 
-  final Set<String> _knownOrderIds = {};
+  final Map<String, bool> _knownOrderEligibility = {};
 
   bool _firstSnapshotReceived = false;
   bool _voiceAlertOn = true;
   bool _isSpeaking = false;
+
+  bool _isOnlinePayment(Map<String, dynamic> data) {
+    final method =
+        (data['paymentMethod'] ?? '').toString().toLowerCase();
+
+    return method.contains('upi') || method.contains('online');
+  }
+
+  bool _isEligibleForKitchen(Map<String, dynamic> data) {
+    if (!_isOnlinePayment(data)) {
+      return true;
+    }
+
+    return (data['paymentStatus'] ?? '')
+            .toString()
+            .toUpperCase() ==
+        'VERIFIED';
+  }
 
   @override
   void initState() {
@@ -84,7 +102,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
         .listen((snapshot) {
       if (!_firstSnapshotReceived) {
         for (final doc in snapshot.docs) {
-          _knownOrderIds.add(doc.id);
+          _knownOrderEligibility[doc.id] =
+              _isEligibleForKitchen(doc.data());
         }
 
         _firstSnapshotReceived = true;
@@ -92,16 +111,19 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
       }
 
       for (final change in snapshot.docChanges) {
-        if (change.type == DocumentChangeType.added) {
-          final doc = change.doc;
+        final doc = change.doc;
+        final eligible = _isEligibleForKitchen(doc.data());
+        final previouslyEligible =
+            _knownOrderEligibility[doc.id] ?? false;
 
-          if (_knownOrderIds.add(doc.id)) {
-            final status = doc.data()['status'] ?? 'NEW';
+        _knownOrderEligibility[doc.id] = eligible;
 
-            if (status == 'NEW') {
-              _playNewOrderAlert();
-            }
-          }
+        final status = doc.data()['status'] ?? 'NEW';
+
+        if (eligible &&
+            status == 'NEW' &&
+            !previouslyEligible) {
+          _playNewOrderAlert();
         }
       }
     });
@@ -289,7 +311,12 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
 
           final orders = snapshot.data?.docs ?? [];
 
-          final pendingOrders = orders.where((doc) {
+          // केवल योग्य भुगतान वाले ऑर्डर Kitchen में दिखेंगे।
+          final kitchenOrders = orders.where((doc) {
+            return _isEligibleForKitchen(doc.data());
+          }).toList();
+
+          final pendingOrders = kitchenOrders.where((doc) {
             final status = doc.data()['status'] ?? 'NEW';
             return status != 'COMPLETED' &&
                 status != 'CANCELLED';
@@ -315,7 +342,7 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: statuses.map((status) {
-                    final list = orders.where((doc) {
+                    final list = kitchenOrders.where((doc) {
                       return (doc.data()['status'] ?? 'NEW') ==
                           status;
                     }).toList();
