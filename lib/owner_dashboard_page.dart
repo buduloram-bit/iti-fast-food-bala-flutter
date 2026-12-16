@@ -6,7 +6,7 @@ import 'owner_payment_settings_page.dart';
 import 'daily_ledger_page.dart';
 import 'orders_management_page.dart';
 import 'subscription_management_page.dart';
-
+import 'kitchen_display_page.dart';
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
 
