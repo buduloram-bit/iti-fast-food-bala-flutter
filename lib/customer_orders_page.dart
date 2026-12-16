@@ -1,56 +1,94 @@
 
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class CustomerOrdersPage extends StatelessWidget {
   final String pageTitle;
 
   const CustomerOrdersPage({
     super.key,
-    required this.pageTitle,
+    this.pageTitle = 'My Order Status / History',
   });
 
   String statusText(String status) {
-    switch (status) {
+    switch (status.toUpperCase()) {
       case 'NEW':
-        return 'नया ऑर्डर';
+        return 'Order Received';
       case 'PREPARING':
-        return 'तैयार हो रहा है';
+        return 'Preparing';
       case 'READY':
-        return 'ऑर्डर तैयार है';
+        return 'Ready';
       case 'COMPLETED':
-        return 'ऑर्डर पूरा हुआ';
+        return 'Completed';
       case 'CANCELLED':
-        return 'ऑर्डर रद्द हुआ';
+        return 'Cancelled';
       default:
         return status;
     }
   }
 
   Color statusColor(String status) {
-    switch (status) {
+    switch (status.toUpperCase()) {
+      case 'NEW':
+        return Colors.blue;
+      case 'PREPARING':
+        return Colors.orange;
+      case 'READY':
+        return Colors.purple;
       case 'COMPLETED':
         return Colors.green;
       case 'CANCELLED':
         return Colors.red;
-      case 'READY':
-        return Colors.blue;
-      case 'PREPARING':
-        return Colors.orange;
       default:
         return Colors.grey;
     }
   }
 
-  String dateText(dynamic value) {
+  String paymentText(String status) {
+    switch (status.toUpperCase()) {
+      case 'VERIFIED':
+        return 'Payment Verified';
+      case 'PENDING_VERIFICATION':
+        return 'Waiting for Owner Verification';
+      case 'PENDING':
+        return 'Payment Pending';
+      case 'REJECTED':
+        return 'Payment Rejected';
+      default:
+        return status;
+    }
+  }
+
+  Color paymentColor(String status) {
+    switch (status.toUpperCase()) {
+      case 'VERIFIED':
+        return Colors.green;
+      case 'PENDING_VERIFICATION':
+        return Colors.orange;
+      case 'REJECTED':
+        return Colors.red;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  String formatDate(dynamic value) {
     if (value is Timestamp) {
       final date = value.toDate();
-      return '${date.day}/${date.month}/${date.year} '
-          '${date.hour.toString().padLeft(2, '0')}:'
-          '${date.minute.toString().padLeft(2, '0')}';
+
+      final day = date.day.toString().padLeft(2, '0');
+      final month = date.month.toString().padLeft(2, '0');
+      final year = date.year;
+
+      final hour = date.hour % 12 == 0 ? 12 : date.hour % 12;
+      final minute = date.minute.toString().padLeft(2, '0');
+      final period = date.hour >= 12 ? 'PM' : 'AM';
+
+      return '$day/$month/$year  $hour:$minute $period';
     }
-    return 'समय उपलब्ध नहीं';
+
+    return 'Date not available';
   }
 
   @override
@@ -58,12 +96,20 @@ class CustomerOrdersPage extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
-      return const Scaffold(
-        body: Center(child: Text('कृपया Login करें।')),
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(pageTitle),
+          backgroundColor: Colors.red,
+          foregroundColor: Colors.white,
+        ),
+        body: const Center(
+          child: Text('पहले Customer Login करें।'),
+        ),
       );
     }
 
     return Scaffold(
+      backgroundColor: Colors.grey.shade100,
       appBar: AppBar(
         title: Text(pageTitle),
         backgroundColor: Colors.red,
@@ -76,8 +122,11 @@ class CustomerOrdersPage extends StatelessWidget {
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
-            return Center(
-              child: Text('Orders लोड नहीं हुए: ${snapshot.error}'),
+            return const Center(
+              child: Text(
+                'Orders लोड नहीं हुए। इंटरनेट और Firebase Rules जाँचें।',
+                textAlign: TextAlign.center,
+              ),
             );
           }
 
@@ -90,24 +139,41 @@ class CustomerOrdersPage extends StatelessWidget {
           final orders = snapshot.data?.docs.toList() ?? [];
 
           orders.sort((a, b) {
-            final aDate = a.data()['createdAt'];
-            final bDate = b.data()['createdAt'];
+            final aTime = a.data()['createdAt'];
+            final bTime = b.data()['createdAt'];
 
-            final aTime = aDate is Timestamp
-                ? aDate.millisecondsSinceEpoch
-                : 0;
-            final bTime = bDate is Timestamp
-                ? bDate.millisecondsSinceEpoch
-                : 0;
+            final aDate = aTime is Timestamp
+                ? aTime.toDate()
+                : DateTime.fromMillisecondsSinceEpoch(0);
 
-            return bTime.compareTo(aTime);
+            final bDate = bTime is Timestamp
+                ? bTime.toDate()
+                : DateTime.fromMillisecondsSinceEpoch(0);
+
+            return bDate.compareTo(aDate);
           });
 
           if (orders.isEmpty) {
             return const Center(
-              child: Text(
-                'अभी आपका कोई Order नहीं है।',
-                style: TextStyle(fontSize: 17),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.receipt_long,
+                    size: 70,
+                    color: Colors.grey,
+                  ),
+                  SizedBox(height: 12),
+                  Text(
+                    'अभी तक कोई Order नहीं है।',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  SizedBox(height: 6),
+                  Text('आपके नए Orders यहाँ दिखाई देंगे।'),
+                ],
               ),
             );
           }
@@ -116,23 +182,32 @@ class CustomerOrdersPage extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             itemCount: orders.length,
             itemBuilder: (context, index) {
-              final data = orders[index].data();
+              final order = orders[index].data();
+
+              final orderNumber =
+                  order['orderNumber'] ?? 'Order Number Pending';
 
               final status =
-                  data['status']?.toString() ?? 'NEW';
-              final orderNumber =
-                  data['orderNumber']?.toString() ?? 'Pending';
-              final items = data['items'] is List
-                  ? data['items'] as List
-                  : [];
-              final total = data['grandTotal'] ??
-                  data['totalPrice'] ??
-                  0;
+                  (order['status'] ?? 'NEW').toString();
+
               final paymentStatus =
-                  data['paymentStatus']?.toString() ?? 'PENDING';
+                  (order['paymentStatus'] ?? 'PENDING').toString();
+
+              final orderType =
+                  (order['orderType'] ?? 'Pickup').toString();
+
+              final total =
+                  (order['grandTotal'] ?? order['totalPrice'] ?? 0) as num;
+
+              final items =
+                  order['items'] is List ? order['items'] as List : [];
 
               return Card(
-                margin: const EdgeInsets.only(bottom: 12),
+                elevation: 3,
+                margin: const EdgeInsets.only(bottom: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(14),
                   child: Column(
@@ -140,45 +215,94 @@ class CustomerOrdersPage extends StatelessWidget {
                     children: [
                       Row(
                         children: [
+                          const Icon(
+                            Icons.receipt,
+                            color: Colors.red,
+                          ),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              orderNumber,
+                              orderNumber.toString(),
                               style: const TextStyle(
-                                fontSize: 19,
+                                fontSize: 17,
                                 fontWeight: FontWeight.bold,
                               ),
                             ),
                           ),
-                          Text(
-                            '₹$total',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              color: Colors.red,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
                         ],
                       ),
+
                       const SizedBox(height: 8),
-                      Text('दिनांक: ${dateText(data['createdAt'])}'),
-                      const SizedBox(height: 10),
+
+                      Text(
+                        'Date: ${formatDate(order['createdAt'])}',
+                      ),
+
+                      Text('Order Type: $orderType'),
+
+                      const Divider(height: 22),
+
+                      const Text(
+                        'Food Items',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+
+                      const SizedBox(height: 6),
+
                       ...items.map((item) {
                         if (item is! Map) {
                           return const SizedBox.shrink();
                         }
 
                         final name = item['name'] ?? 'Food Item';
-                        final quantity = item['quantity'] ?? 0;
-                        final price = item['price'] ?? 0;
+                        final quantity =
+                            (item['quantity'] as num?)?.toInt() ?? 1;
+                        final price =
+                            (item['price'] as num?)?.toInt() ?? 0;
 
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Text(
-                            '$name × $quantity  (₹${price * quantity})',
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text('$name x $quantity'),
+                              ),
+                              Text('₹${price * quantity}'),
+                            ],
                           ),
                         );
                       }),
+
                       const Divider(height: 22),
+
+                      Text(
+                        'Food Subtotal: ₹${order['foodSubtotal'] ?? total}',
+                      ),
+
+                      Text(
+                        'Membership Discount: ₹${order['membershipDiscount'] ?? 0}',
+                      ),
+
+                      Text(
+                        'Delivery Charge: ₹${order['deliveryCharge'] ?? 0}',
+                      ),
+
+                      const SizedBox(height: 5),
+
+                      Text(
+                        'Grand Total: ₹${total.toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          color: Colors.red,
+                          fontSize: 19,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+
+                      const Divider(height: 22),
+
                       Row(
                         children: [
                           const Text(
@@ -198,11 +322,61 @@ class CustomerOrdersPage extends StatelessWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      Text('Payment: $paymentStatus'),
-                      Text(
-                        'Order Type: ${data['orderType'] ?? 'Pickup'}',
+
+                      const SizedBox(height: 8),
+
+                      Row(
+                        children: [
+                          const Text(
+                            'Payment: ',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Expanded(
+                            child: Text(
+                              paymentText(paymentStatus),
+                              style: TextStyle(
+                                color: paymentColor(paymentStatus),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
+
+                      if (paymentStatus == 'PENDING_VERIFICATION') ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'आपका UPI Payment Owner द्वारा जाँचा जा रहा है। Verification के बाद Order Confirm होगा।',
+                          style: TextStyle(
+                            color: Colors.orange,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+
+                      if (status == 'COMPLETED') ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'धन्यवाद! आपका Order पूरा हो गया है।',
+                          style: TextStyle(
+                            color: Colors.green,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+
+                      if (status == 'CANCELLED') ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'यह Order Cancel हो गया है।',
+                          style: TextStyle(
+                            color: Colors.red,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
