@@ -106,7 +106,7 @@ class OrdersManagementPage extends StatelessWidget {
                       Text('Payment: ${data['paymentMethod'] ?? '-'}'),
                       Text('Payment Status: ${data['paymentStatus'] ?? '-'}'),
                       Text(
-                        'Total: ₹${data['totalPrice'] ?? 0}',
+                        'Total: ₹${data['grandTotal'] ?? data['totalPrice'] ?? 0}',
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 17,
