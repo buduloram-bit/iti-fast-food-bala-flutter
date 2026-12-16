@@ -8,7 +8,15 @@ import 'data/menu.dart';
 import 'checkout_page.dart';
 import 'owner_dashboard_page.dart';
 import 'customer_subscription_page.dart';
+import 'customer_orders_page.dart';
+
 const String ownerEmail = 'buduloram@gmail.com';
+
+const String defaultWelcomeMessage =
+    'Electrician का हुनर और Fast Food का स्वाद he babal,,,\n'
+    'ITI FAST FOOD BALA — दोनों में he kamal! ,,,\n'
+    'करंट जैसी Speed, स्वाद का खजाना,\n'
+    'Welcome है आपका ITI FAST FOOD BALA में bar bar Aana,';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -96,23 +104,24 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => loading = true);
 
     try {
-      final credential = await FirebaseAuth.instance
-          .signInWithEmailAndPassword(
+      final credential =
+          await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      final uid = credential.user!.uid;
       final doc = await FirebaseFirestore.instance
           .collection('users')
-          .doc(uid)
+          .doc(credential.user!.uid)
           .get();
 
       if (!mounted) return;
 
       if (doc.data()?['role'] != 'customer') {
         await FirebaseAuth.instance.signOut();
-        showAppMessage(context, 'यह Customer अकाउंट नहीं है।');
+        if (mounted) {
+          showAppMessage(context, 'यह Customer अकाउंट नहीं है।');
+        }
         return;
       }
 
@@ -184,10 +193,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       const SizedBox(height: 12),
                       const Text(
-                        'Electrician का हुनर और Fast Food का स्वाद he babal,,,\n'
-                        'ITI FAST FOOD BALA — दोनों में he kamal! ,,,\n'
-                        'करंट जैसी Speed, स्वाद का खजाना,\n'
-                        'Welcome है आपका ITI FAST FOOD BALA में bar bar Aana,',
+                        defaultWelcomeMessage,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 15,
@@ -317,8 +323,8 @@ class _RegisterPageState extends State<RegisterPage> {
     setState(() => loading = true);
 
     try {
-      final credential = await FirebaseAuth.instance
-          .createUserWithEmailAndPassword(
+      final credential =
+          await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: email,
         password: password,
       );
@@ -329,6 +335,7 @@ class _RegisterPageState extends State<RegisterPage> {
           .set({
         'email': email,
         'role': 'customer',
+        'createdAt': FieldValue.serverTimestamp(),
       });
 
       if (!mounted) return;
@@ -442,23 +449,24 @@ class _OwnerLoginPageState extends State<OwnerLoginPage> {
     setState(() => loading = true);
 
     try {
-      final credential = await FirebaseAuth.instance
-          .signInWithEmailAndPassword(
+      final credential =
+          await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: email,
         password: password,
       );
 
-      final uid = credential.user!.uid;
       final doc = await FirebaseFirestore.instance
           .collection('users')
-          .doc(uid)
+          .doc(credential.user!.uid)
           .get();
 
       if (!mounted) return;
 
       if (doc.data()?['role'] != 'owner') {
         await FirebaseAuth.instance.signOut();
-        showAppMessage(context, 'Owner की अनुमति नहीं मिली।');
+        if (mounted) {
+          showAppMessage(context, 'Owner की अनुमति नहीं मिली।');
+        }
         return;
       }
 
@@ -583,242 +591,334 @@ class _HomePageState extends State<HomePage> {
     showAppMessage(context, message);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 60,
-        title: Row(
-          children: [
-            Image.asset(
-              'assets/images/owner-photo.jpg',
-              width: 42,
-              height: 42,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(width: 9),
-            const Expanded(
-              child: Text(
-                'ITI FAST FOOD BALA',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            onPressed: () => showMessage('Notifications जल्द आएंगे'),
-            icon: const Icon(Icons.notifications_none),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (value) async {
-  if (value == 'Logout') {
-    await logout();
-  } else if (value == 'Prime' || value == 'Prime Plus') {
+  void openOrders() {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => const CustomerSubscriptionPage(),
+        builder: (_) => const CustomerOrdersPage(),
       ),
     );
-  } else {
-    showMessage('$value जल्द आएगा');
   }
-},
-            itemBuilder: (context) => const [
-              PopupMenuItem(
-                value: 'Account Details',
-                child: Text('Account Details'),
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('shop_config')
+          .doc('settings')
+          .snapshots(),
+      builder: (context, configSnapshot) {
+        final config = configSnapshot.data?.data() ?? {};
+
+        final shopOpen = config['shopOpen'] is bool
+            ? config['shopOpen'] as bool
+            : true;
+
+        final homeDeliveryEnabled =
+            config['homeDeliveryEnabled'] is bool
+                ? config['homeDeliveryEnabled'] as bool
+                : true;
+
+        final savedWelcome = config['welcomeMessage'];
+        final welcomeMessage =
+            savedWelcome is String && savedWelcome.trim().isNotEmpty
+                ? savedWelcome.trim()
+                : defaultWelcomeMessage;
+
+        final availableItems =
+            menuItems.where((item) => item.isAvailable).toList();
+
+        final availableTotalItems = availableItems.fold<int>(
+          0,
+          (sum, item) => sum + (cart[item.id] ?? 0),
+        );
+
+        final availableTotalPrice = availableItems.fold<int>(
+          0,
+          (sum, item) =>
+              sum + item.price * (cart[item.id] ?? 0),
+        );
+
+        return Scaffold(
+          appBar: AppBar(
+            toolbarHeight: 60,
+            title: Row(
+              children: [
+                Image.asset(
+                  'assets/images/owner-photo.jpg',
+                  width: 42,
+                  height: 42,
+                  fit: BoxFit.contain,
+                ),
+                const SizedBox(width: 9),
+                const Expanded(
+                  child: Text(
+                    'ITI FAST FOOD BALA',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            actions: [
+              IconButton(
+                onPressed: () => showMessage('Notifications जल्द आएंगे'),
+                icon: const Icon(Icons.notifications_none),
               ),
-              PopupMenuItem(
-                value: 'My Order Status',
-                child: Text('My Order Status'),
-              ),
-              PopupMenuItem(
-                value: 'My Order History',
-                child: Text('My Order History'),
-              ),
-              PopupMenuItem(
-                value: 'Prime',
-                child: Text('Prime'),
-              ),
-              PopupMenuItem(
-                value: 'Prime Plus',
-                child: Text('Prime Plus'),
-              ),
-              PopupMenuItem(
-                value: 'Help & Support',
-                child: Text('Help & Support'),
-              ),
-              PopupMenuItem(
-                value: 'Logout',
-                child: Text('Logout'),
+              PopupMenuButton<String>(
+                onSelected: (value) async {
+                  if (value == 'Logout') {
+                    await logout();
+                  } else if (value == 'Prime' ||
+                      value == 'Prime Plus') {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => const CustomerSubscriptionPage(),
+                      ),
+                    );
+                  } else if (value == 'My Order Status' ||
+                      value == 'My Order History') {
+                    openOrders();
+                  } else if (value == 'Account Details') {
+                    showMessage(
+                      FirebaseAuth.instance.currentUser?.email ??
+                          'Account जानकारी उपलब्ध नहीं है।',
+                    );
+                  } else {
+                    showMessage('$value जल्द आएगा');
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(
+                    value: 'Account Details',
+                    child: Text('Account Details'),
+                  ),
+                  PopupMenuItem(
+                    value: 'My Order Status',
+                    child: Text('My Order Status'),
+                  ),
+                  PopupMenuItem(
+                    value: 'My Order History',
+                    child: Text('My Order History'),
+                  ),
+                  PopupMenuItem(
+                    value: 'Prime',
+                    child: Text('Prime'),
+                  ),
+                  PopupMenuItem(
+                    value: 'Prime Plus',
+                    child: Text('Prime Plus'),
+                  ),
+                  PopupMenuItem(
+                    value: 'Help & Support',
+                    child: Text('Help & Support'),
+                  ),
+                  PopupMenuItem(
+                    value: 'Logout',
+                    child: Text('Logout'),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            color: Colors.red.shade50,
-            child: Column(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.asset(
-                    'assets/images/hero-chef.png',
-                    height: 145,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'Electrician का हुनर और Fast Food का स्वाद he babal,,,\n'
-                  'ITI FAST FOOD BALA — दोनों में he kamal! ,,,\n'
-                  'करंट जैसी Speed, स्वाद का खजाना,\n'
-                  'Welcome है आपका ITI FAST FOOD BALA में bar bar Aana,',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    height: 1.5,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'SHOP STATUS: OPEN / CLOSED',
-                  style: TextStyle(
-                    color: Colors.red,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const Text('समय: शाम 4 बजे से रात 8 बजे तक'),
-              ],
-            ),
-          ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Our Food Menu',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              itemCount: menuItems.length,
-              itemBuilder: (context, index) {
-                final item = menuItems[index];
-                final quantity = cart[item.id] ?? 0;
-
-                return Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(9),
-                    child: Row(
+          body: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                color: Colors.red.shade50,
+                child: Column(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.asset(
+                        'assets/images/hero-chef.png',
+                        height: 145,
+                        width: double.infinity,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      welcomeMessage,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        height: 1.5,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.asset(
-                            item.image,
-                            width: 88,
-                            height: 82,
-                            fit: BoxFit.cover,
-                          ),
+                        Icon(
+                          shopOpen ? Icons.check_circle : Icons.cancel,
+                          color: shopOpen ? Colors.green : Colors.red,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                '₹${item.price}',
-                                style: const TextStyle(
-                                  color: Colors.red,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: quantity > 0
-                              ? () => changeQuantity(item.id, -1)
-                              : null,
-                          icon: const Icon(Icons.remove_circle_outline),
-                        ),
-                        Text('$quantity'),
-                        IconButton(
-                          onPressed: () => changeQuantity(item.id, 1),
-                          icon: const Icon(
-                            Icons.add_circle,
-                            color: Colors.red,
+                        const SizedBox(width: 6),
+                        Text(
+                          shopOpen ? 'SHOP OPEN' : 'SHOP CLOSED',
+                          style: TextStyle(
+                            color: shopOpen ? Colors.green : Colors.red,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            height: 52,
-            child: ElevatedButton(
-              onPressed: totalItems > 0
-                  ? () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => CheckoutPage(
-                            totalItems: totalItems,
-                            totalPrice: totalPrice,
-                            items: menuItems
-                                .where((item) => (cart[item.id] ?? 0) > 0)
-                                .map((item) => {
-                                      'id': item.id,
-                                      'name': item.name,
-                                      'price': item.price,
-                                      'quantity': cart[item.id]!,
-                                    })
-                                .toList(),
-                          ),
-                        ),
-                      );
-                    }
-                  : null,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
+                    const Text('समय: शाम 4 बजे से रात 8 बजे तक'),
+                    const SizedBox(height: 4),
+                    Text(
+                      homeDeliveryEnabled
+                          ? 'Home Delivery उपलब्ध है'
+                          : 'Home Delivery फिलहाल बंद है',
+                      style: TextStyle(
+                        color: homeDeliveryEnabled
+                            ? Colors.green
+                            : Colors.red,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-              child: Text('ORDER ($totalItems Items) ₹$totalPrice'),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Our Food Menu',
+                    style: TextStyle(
+                      fontSize: 21,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: availableItems.isEmpty
+                    ? const Center(
+                        child: Text('अभी कोई Food Item उपलब्ध नहीं है।'),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        itemCount: availableItems.length,
+                        itemBuilder: (context, index) {
+                          final item = availableItems[index];
+                          final quantity = cart[item.id] ?? 0;
+
+                          return Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(9),
+                              child: Row(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.asset(
+                                      item.image,
+                                      width: 88,
+                                      height: 82,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          item.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                        Text(
+                                          '₹${item.price}',
+                                          style: const TextStyle(
+                                            color: Colors.red,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  IconButton(
+                                    onPressed: quantity > 0
+                                        ? () => changeQuantity(item.id, -1)
+                                        : null,
+                                    icon: const Icon(
+                                      Icons.remove_circle_outline,
+                                    ),
+                                  ),
+                                  Text('$quantity'),
+                                  IconButton(
+                                    onPressed: () =>
+                                        changeQuantity(item.id, 1),
+                                    icon: const Icon(
+                                      Icons.add_circle,
+                                      color: Colors.red,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SizedBox(
+                height: 52,
+                child: ElevatedButton(
+                  onPressed: availableTotalItems > 0 && shopOpen
+                      ? () {
+                          final orderItems = availableItems
+                              .where((item) => (cart[item.id] ?? 0) > 0)
+                              .map(
+                                (item) => {
+                                  'id': item.id,
+                                  'name': item.name,
+                                  'price': item.price,
+                                  'quantity': cart[item.id]!,
+                                },
+                              )
+                              .toList();
+
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => CheckoutPage(
+                                totalItems: availableTotalItems,
+                                totalPrice: availableTotalPrice,
+                                items: orderItems,
+                              ),
+                            ),
+                          );
+                        }
+                      : null,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: Text(
+                    !shopOpen
+                        ? 'SHOP CLOSED'
+                        : 'ORDER ($availableTotalItems Items) ₹$availableTotalPrice',
+                  ),
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
