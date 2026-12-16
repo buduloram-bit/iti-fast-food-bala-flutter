@@ -141,10 +141,89 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
       await _flutterTts.stop();
       _isSpeaking = false;
     } else {
-      await _flutterTts.speak(
-        'Voice alert ON',
-      );
+      _isSpeaking = true;
+      await _flutterTts.speak('Voice alert ON');
     }
+  }
+
+  Future<void> _updateOrderStatus(
+    BuildContext context,
+    String orderId,
+    String newStatus,
+  ) async {
+    try {
+      await FirebaseFirestore.instance
+          .collection('orders')
+          .doc(orderId)
+          .update({
+        'status': newStatus,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Order Status: $newStatus'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Status Update नहीं हुआ: $e'),
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _statusButton(
+    BuildContext context,
+    String orderId,
+    String status,
+  ) {
+    String nextStatus;
+    String buttonText;
+    Color buttonColor;
+
+    if (status == 'NEW') {
+      nextStatus = 'PREPARING';
+      buttonText = 'START PREPARING';
+      buttonColor = Colors.orange;
+    } else if (status == 'PREPARING') {
+      nextStatus = 'READY';
+      buttonText = 'MARK READY';
+      buttonColor = Colors.green;
+    } else {
+      nextStatus = 'COMPLETED';
+      buttonText = 'COMPLETE ORDER';
+      buttonColor = Colors.blue;
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: buttonColor,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+        ),
+        onPressed: () {
+          _updateOrderStatus(
+            context,
+            orderId,
+            nextStatus,
+          );
+        },
+        child: Text(
+          buttonText,
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -348,11 +427,17 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                   'Type: ${data['orderType'] ?? '-'}',
                                                 ),
                                                 Text(
-                                                  'Total: ₹${data['totalPrice'] ?? 0}',
+                                                  'Total: ₹${data['grandTotal'] ?? data['totalPrice'] ?? 0}',
                                                   style: const TextStyle(
                                                     fontWeight:
                                                         FontWeight.bold,
                                                   ),
+                                                ),
+                                                const SizedBox(height: 10),
+                                                _statusButton(
+                                                  context,
+                                                  doc.id,
+                                                  status,
                                                 ),
                                               ],
                                             ),
