@@ -53,7 +53,8 @@ class OrdersManagementPage extends StatelessWidget {
         'paymentStatus': 'VERIFIED',
         'status': 'NEW',
         'verifiedAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
+'verifiedBy': FirebaseAuth.instance.currentUser!.uid,
+'updatedAt': FieldValue.serverTimestamp(),
       });
 
       if (context.mounted) {
