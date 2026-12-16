@@ -2,274 +2,257 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
+import 'data/menu.dart';
 
 class MenuManagementPage extends StatefulWidget {
   const MenuManagementPage({super.key});
 
   @override
-  State<MenuManagementPage> createState() =>
-      _MenuManagementPageState();
+  State<MenuManagementPage> createState() => _MenuManagementPageState();
 }
 
 class _MenuManagementPageState extends State<MenuManagementPage> {
-  static const String ownerUid =
-      'ew8DK3B6dEhvwZXnkDTKrroducx1';
+  static const String ownerUid = 'ew8DK3B6dEhvwZXnkDTKrroducx1';
 
-  final CollectionReference menuRef =
-      FirebaseFirestore.instance.collection('menu_items');
+  final FirebaseFirestore db = FirebaseFirestore.instance;
+  final ImagePicker picker = ImagePicker();
 
-  bool get isOwner =>
-      FirebaseAuth.instance.currentUser?.uid == ownerUid;
+  CollectionReference<Map<String, dynamic>> get menuRef =>
+      db.collection('menu_items');
 
-  Future<void> showFoodDialog({DocumentSnapshot? item}) async {
-    final data = item?.data() as Map<String, dynamic>?;
+  bool seeding = false;
 
-    final nameController = TextEditingController(
-      text: data?['name']?.toString() ?? '',
+  @override
+  void initState() {
+    super.initState();
+    _seedDefaultMenu();
+  }
+
+  Future<void> _seedDefaultMenu() async {
+    if (FirebaseAuth.instance.currentUser?.uid != ownerUid) return;
+
+    if (seeding) return;
+    seeding = true;
+
+    try {
+      final settingsRef = db.collection('shop_config').doc('settings');
+      final settings = await settingsRef.get();
+
+      if (settings.data()?['defaultMenuSeeded'] == true) return;
+
+      final batch = db.batch();
+
+      for (final item in menuItems) {
+        final docId = 'default_${item.id}';
+        final itemRef = menuRef.doc(docId);
+        final existing = await itemRef.get();
+
+        if (!existing.exists) {
+          batch.set(itemRef, {
+            'name': item.name,
+            'description': item.description,
+            'price': item.price,
+            'image': item.image,
+            'imageBase64': '',
+            'isAvailable': item.isAvailable,
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+
+      batch.set(
+        settingsRef,
+        {
+          'defaultMenuSeeded': true,
+          'defaultMenuSeededAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+
+      await batch.commit();
+    } catch (e) {
+      debugPrint('Default menu seeding error: $e');
+    } finally {
+      seeding = false;
+    }
+  }
+
+  Future<Uint8List?> _pickImage() async {
+    final picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 600,
+      maxHeight: 600,
+      imageQuality: 70,
     );
-    final descriptionController = TextEditingController(
-      text: data?['description']?.toString() ?? '',
-    );
-    final priceController = TextEditingController(
-      text: data?['price']?.toString() ?? '',
-    );
+
+    if (picked == null) return null;
+
+    final bytes = await picked.readAsBytes();
+
+    if (bytes.length > 450 * 1024) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Photo 450 KB se chhoti honi chahiye.'),
+          ),
+        );
+      }
+      return null;
+    }
+
+    return bytes;
+  }
+
+  Future<void> _showItemDialog({
+    String? documentId,
+    Map<String, dynamic>? oldData,
+  }) async {
+    final nameController =
+        TextEditingController(text: oldData?['name']?.toString() ?? '');
+    final descriptionController =
+        TextEditingController(text: oldData?['description']?.toString() ?? '');
+    final priceController =
+        TextEditingController(text: oldData?['price']?.toString() ?? '');
 
     Uint8List? selectedImage;
-    String savedImage = data?['imageBase64']?.toString() ?? '';
-    bool available = data?['isAvailable'] != false;
-    bool saving = false;
+    bool available = oldData?['isAvailable'] != false;
+
+    final isEditing = documentId != null;
 
     await showDialog(
       context: context,
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
-            Future<void> pickImage() async {
-              try {
-                final picked = await ImagePicker().pickImage(
-                  source: ImageSource.gallery,
-                  imageQuality: 55,
-                  maxWidth: 600,
-                  maxHeight: 600,
-                );
-
-                if (picked == null) return;
-
-                final bytes = await picked.readAsBytes();
-
-                if (bytes.length > 450 * 1024) {
-                  if (!dialogContext.mounted) return;
-                  ScaffoldMessenger.of(this.context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'फोटो बहुत बड़ी है। छोटी फोटो चुनें।',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-
-                setDialogState(() {
-                  selectedImage = bytes;
-                });
-              } catch (e) {
-                if (!dialogContext.mounted) return;
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  SnackBar(content: Text('फोटो नहीं खुली: $e')),
-                );
-              }
-            }
-
-            Future<void> saveFood() async {
-              final name = nameController.text.trim();
-              final description =
-                  descriptionController.text.trim();
-              final priceText = priceController.text.trim();
-              final price = double.tryParse(priceText);
-
-              if (name.isEmpty ||
-                  price == null ||
-                  price <= 0) {
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Food का नाम और सही कीमत डालें।',
-                    ),
-                  ),
-                );
-                return;
-              }
-
-              setDialogState(() {
-                saving = true;
-              });
-
-              try {
-                final imageBase64 = selectedImage != null
-                    ? base64Encode(selectedImage!)
-                    : savedImage;
-
-                final foodData = <String, dynamic>{
-                  'name': name,
-                  'description': description,
-                  'price': price,
-                  'imageBase64': imageBase64,
-                  'isAvailable': available,
-                  'updatedAt': FieldValue.serverTimestamp(),
-                };
-
-                if (item == null) {
-                  foodData['createdAt'] =
-                      FieldValue.serverTimestamp();
-                  await menuRef.add(foodData);
-                } else {
-                  await menuRef.doc(item.id).update(foodData);
-                }
-
-                if (!dialogContext.mounted) return;
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Food Item सफलतापूर्वक Save हुआ।'),
-                    backgroundColor: Colors.green,
-                  ),
-                );
-              } catch (e) {
-                setDialogState(() {
-                  saving = false;
-                });
-
-                ScaffoldMessenger.of(this.context).showSnackBar(
-                  SnackBar(
-                    content: Text('Save नहीं हुआ: $e'),
-                  ),
-                );
-              }
-            }
-
-            Widget imagePreview() {
-              if (selectedImage != null) {
-                return Image.memory(
-                  selectedImage!,
-                  height: 140,
-                  width: 140,
-                  fit: BoxFit.cover,
-                );
-              }
-
-              if (savedImage.isNotEmpty) {
-                try {
-                  return Image.memory(
-                    base64Decode(savedImage),
-                    height: 140,
-                    width: 140,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.fastfood, size: 80),
-                  );
-                } catch (_) {
-                  return const Icon(Icons.fastfood, size: 80);
-                }
-              }
-
-              return const Icon(
-                Icons.add_photo_alternate,
-                size: 80,
-                color: Colors.grey,
-              );
-            }
-
             return AlertDialog(
-              title: Text(
-                item == null ? 'नया Food Item जोड़ें' : 'Food Edit करें',
-              ),
+              title: Text(isEditing ? 'Edit Food Item' : 'Add Food Item'),
               content: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    imagePreview(),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: saving ? null : pickImage,
-                      icon: const Icon(Icons.photo),
-                      label: const Text('फोटो चुनें'),
-                    ),
-                    if (savedImage.isNotEmpty ||
-                        selectedImage != null)
-                      TextButton(
-                        onPressed: saving
-                            ? null
-                            : () {
-                                setDialogState(() {
-                                  selectedImage = null;
-                                  savedImage = '';
-                                });
-                              },
-                        child: const Text(
-                          'फोटो हटाएँ',
-                          style: TextStyle(color: Colors.red),
-                        ),
-                      ),
-                    const SizedBox(height: 12),
                     TextField(
                       controller: nameController,
                       decoration: const InputDecoration(
-                        labelText: 'Food का नाम',
-                        border: OutlineInputBorder(),
+                        labelText: 'Food Name',
                       ),
                     ),
-                    const SizedBox(height: 12),
                     TextField(
                       controller: descriptionController,
                       decoration: const InputDecoration(
                         labelText: 'Description',
-                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    TextField(
+                      controller: priceController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Price (₹)',
                       ),
                     ),
                     const SizedBox(height: 12),
-                    TextField(
-                      controller: priceController,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'कीमत ₹',
-                        border: OutlineInputBorder(),
-                      ),
+                    if (selectedImage != null)
+                      Image.memory(
+                        selectedImage!,
+                        height: 100,
+                        width: 100,
+                        fit: BoxFit.cover,
+                      )
+                    else if ((oldData?['imageBase64'] ?? '')
+                        .toString()
+                        .isNotEmpty)
+                      Image.memory(
+                        base64Decode(oldData!['imageBase64']),
+                        height: 100,
+                        width: 100,
+                        fit: BoxFit.cover,
+                      )
+                    else
+                      const Text('No new photo selected'),
+                    TextButton.icon(
+                      onPressed: () async {
+                        final image = await _pickImage();
+                        if (image != null) {
+                          setDialogState(() {
+                            selectedImage = image;
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.photo_library),
+                      label: const Text('Choose Food Photo'),
                     ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       title: const Text('Available'),
                       value: available,
-                      onChanged: saving
-                          ? null
-                          : (value) {
-                              setDialogState(() {
-                                available = value;
-                              });
-                            },
+                      onChanged: (value) {
+                        setDialogState(() {
+                          available = value;
+                        });
+                      },
                     ),
                   ],
                 ),
               ),
               actions: [
                 TextButton(
-                  onPressed: saving
-                      ? null
-                      : () => Navigator.pop(dialogContext),
+                  onPressed: () => Navigator.pop(dialogContext),
                   child: const Text('Cancel'),
                 ),
                 ElevatedButton(
-                  onPressed: saving ? null : saveFood,
-                  child: Text(
-                    saving ? 'Saving...' : 'SAVE',
-                  ),
+                  onPressed: () async {
+                    final name = nameController.text.trim();
+                    final description = descriptionController.text.trim();
+                    final price = double.tryParse(priceController.text.trim());
+
+                    if (name.isEmpty || price == null || price <= 0) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Name aur valid price bhariye.'),
+                        ),
+                      );
+                      return;
+                    }
+
+                    try {
+                      final data = <String, dynamic>{
+                        'name': name,
+                        'description': description,
+                        'price': price,
+                        'isAvailable': available,
+                        'updatedAt': FieldValue.serverTimestamp(),
+                      };
+
+                      if (selectedImage != null) {
+                        data['imageBase64'] = base64Encode(selectedImage!);
+                      }
+
+                      if (isEditing) {
+                        await menuRef.doc(documentId).update(data);
+                      } else {
+                        data['image'] = '';
+                        data['imageBase64'] ??= '';
+                        data['createdAt'] = FieldValue.serverTimestamp();
+                        await menuRef.add(data);
+                      }
+
+                      if (dialogContext.mounted) {
+                        Navigator.pop(dialogContext);
+                      }
+                    } catch (e) {
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('Save nahi hua: $e')),
+                        );
+                      }
+                    }
+                  },
+                  child: const Text('Save'),
                 ),
               ],
             );
@@ -283,97 +266,76 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
     priceController.dispose();
   }
 
-  Future<void> toggleAvailability(
-    DocumentSnapshot item,
-    bool available,
-  ) async {
-    try {
-      await menuRef.doc(item.id).update({
-        'isAvailable': available,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Update नहीं हुआ: $e')),
-      );
-    }
-  }
-
-  Future<void> deleteFood(DocumentSnapshot item) async {
+  Future<void> _deleteItem(String id) async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Food Item हटाएँ?'),
-        content: Text(
-          '${(item.data() as Map<String, dynamic>)['name']} को हटाना चाहते हैं?',
-        ),
+        title: const Text('Delete Food Item?'),
+        content: const Text('Kya aap is item ko delete karna chahte hain?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('नहीं'),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              foregroundColor: Colors.white,
-            ),
-            child: const Text('हाँ, हटाएँ'),
+            child: const Text('Delete'),
           ),
         ],
       ),
     );
 
-    if (confirm != true) return;
-
-    try {
-      await menuRef.doc(item.id).delete();
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Food Item हटा दिया गया।')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Delete नहीं हुआ: $e')),
-      );
+    if (confirm == true) {
+      await menuRef.doc(id).delete();
     }
   }
 
-  Widget foodImage(Map<String, dynamic> data) {
-    final encoded = data['imageBase64']?.toString() ?? '';
+  Future<void> _toggleAvailability(
+    String id,
+    bool currentValue,
+  ) async {
+    await menuRef.doc(id).update({
+      'isAvailable': !currentValue,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Widget _foodImage(Map<String, dynamic> data) {
+    final encoded = (data['imageBase64'] ?? '').toString();
+    final asset = (data['image'] ?? '').toString();
 
     if (encoded.isNotEmpty) {
       try {
         return Image.memory(
           base64Decode(encoded),
-          width: 75,
-          height: 75,
+          width: 65,
+          height: 65,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) =>
-              const Icon(Icons.fastfood, size: 45),
         );
-      } catch (_) {
-        return const Icon(Icons.fastfood, size: 45);
-      }
+      } catch (_) {}
     }
 
-    return const Icon(
-      Icons.fastfood,
-      size: 45,
-      color: Colors.grey,
-    );
+    if (asset.isNotEmpty) {
+      return Image.asset(
+        asset,
+        width: 65,
+        height: 65,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) =>
+            const Icon(Icons.fastfood, size: 45),
+      );
+    }
+
+    return const Icon(Icons.fastfood, size: 45);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!isOwner) {
+    if (FirebaseAuth.instance.currentUser?.uid != ownerUid) {
       return Scaffold(
         appBar: AppBar(title: const Text('Menu Management')),
         body: const Center(
-          child: Text('केवल Owner इस पेज को खोल सकता है।'),
+          child: Text('Only Owner can manage the menu.'),
         ),
       );
     }
@@ -381,17 +343,13 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Menu Management'),
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
       ),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showFoodDialog(),
-        backgroundColor: Colors.red,
-        foregroundColor: Colors.white,
+        onPressed: () => _showItemDialog(),
         icon: const Icon(Icons.add),
         label: const Text('Add Food'),
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: menuRef.orderBy('createdAt').snapshots(),
         builder: (context, snapshot) {
           if (snapshot.hasError) {
@@ -401,104 +359,70 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
           }
 
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+            return const Center(child: CircularProgressIndicator());
           }
 
-          final items = snapshot.data?.docs ?? [];
+          final docs = snapshot.data?.docs ?? [];
 
-          if (items.isEmpty) {
+          if (docs.isEmpty) {
             return const Center(
-              child: Text('अभी कोई Food Item नहीं है।'),
+              child: Text('Abhi menu mein koi item nahi hai.'),
             );
           }
 
           return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 90),
-            itemCount: items.length,
+            padding: const EdgeInsets.only(bottom: 90),
+            itemCount: docs.length,
             itemBuilder: (context, index) {
-              final item = items[index];
-              final data = item.data() as Map<String, dynamic>;
-              final name = data['name']?.toString() ?? 'Food';
-              final price = data['price'] ?? 0;
+              final doc = docs[index];
+              final data = doc.data();
               final available = data['isAvailable'] != false;
 
               return Card(
-                margin: const EdgeInsets.only(bottom: 12),
-                child: Padding(
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: SizedBox(
-                          width: 75,
-                          height: 75,
-                          child: foodImage(data),
+                margin: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                child: ListTile(
+                  leading: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: _foodImage(data),
+                  ),
+                  title: Text(
+                    data['name']?.toString() ?? 'Food Item',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    '₹${data['price'] ?? 0} • '
+                    '${available ? 'Available' : 'Unavailable'}',
+                  ),
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (value) {
+                      if (value == 'edit') {
+                        _showItemDialog(
+                          documentId: doc.id,
+                          oldData: data,
+                        );
+                      } else if (value == 'toggle') {
+                        _toggleAvailability(doc.id, available);
+                      } else if (value == 'delete') {
+                        _deleteItem(doc.id);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit'),
+                      ),
+                      PopupMenuItem(
+                        value: 'toggle',
+                        child: Text(
+                          available ? 'Make Unavailable' : 'Make Available',
                         ),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment:
-                              CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              name,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 16,
-                              ),
-                            ),
-                            Text('₹$price'),
-                            Text(
-                              available
-                                  ? 'Available'
-                                  : 'Unavailable',
-                              style: TextStyle(
-                                color: available
-                                    ? Colors.green
-                                    : Colors.red,
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                const Text(
-                                  'ON/OFF',
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                                Switch(
-                                  value: available,
-                                  activeColor: Colors.green,
-                                  onChanged: (value) =>
-                                      toggleAvailability(item, value),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                      Column(
-                        children: [
-                          IconButton(
-                            tooltip: 'Edit',
-                            onPressed: () =>
-                                showFoodDialog(item: item),
-                            icon: const Icon(
-                              Icons.edit,
-                              color: Colors.blue,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete',
-                            onPressed: () => deleteFood(item),
-                            icon: const Icon(
-                              Icons.delete,
-                              color: Colors.red,
-                            ),
-                          ),
-                        ],
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
                       ),
                     ],
                   ),
