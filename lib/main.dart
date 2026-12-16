@@ -7,7 +7,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'data/menu.dart';
 import 'checkout_page.dart';
 import 'owner_dashboard_page.dart';
-
+import 'customer_subscription_page.dart';
 const String ownerEmail = 'buduloram@gmail.com';
 
 Future<void> main() async {
@@ -615,12 +615,19 @@ class _HomePageState extends State<HomePage> {
           ),
           PopupMenuButton<String>(
             onSelected: (value) async {
-              if (value == 'Logout') {
-                await logout();
-              } else {
-                showMessage('$value जल्द आएगा');
-              }
-            },
+  if (value == 'Logout') {
+    await logout();
+  } else if (value == 'Prime' || value == 'Prime Plus') {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const CustomerSubscriptionPage(),
+      ),
+    );
+  } else {
+    showMessage('$value जल्द आएगा');
+  }
+},
             itemBuilder: (context) => const [
               PopupMenuItem(
                 value: 'Account Details',
