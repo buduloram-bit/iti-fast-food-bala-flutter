@@ -72,5 +72,4 @@ const List<FoodItem> menuItems = [
     price: 40,
     image: 'assets/images/egg-chat.jpg',
   ),
-
 ];
