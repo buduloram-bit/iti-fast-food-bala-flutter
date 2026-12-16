@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 class KitchenDisplayPage extends StatefulWidget {
@@ -16,6 +17,9 @@ class KitchenDisplayPage extends StatefulWidget {
 
 class _KitchenDisplayPageState extends State<KitchenDisplayPage>
     with WidgetsBindingObserver {
+  static const String ownerUid =
+      'ew8DK3B6dEhvwZXnkDTKrroducx1';
+
   final List<String> statuses = const [
     'NEW',
     'PREPARING',
@@ -32,8 +36,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   bool _firstSnapshotReceived = false;
   bool _voiceAlertOn = true;
   bool _isSpeaking = false;
+  bool _isLeaving = false;
 
-  // Nullable data को सुरक्षित तरीके से संभालें।
   Map<String, dynamic> _safeData(
     Map<String, dynamic>? data,
   ) {
@@ -41,9 +45,7 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   }
 
   bool _isOnlinePayment(Map<String, dynamic>? data) {
-    final safeData = _safeData(data);
-
-    final method = (safeData['paymentMethod'] ?? '')
+    final method = (_safeData(data)['paymentMethod'] ?? '')
         .toString()
         .toLowerCase();
 
@@ -65,8 +67,9 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   }
 
   String _getStatus(Map<String, dynamic>? data) {
-    final safeData = _safeData(data);
-    return (safeData['status'] ?? 'NEW').toString();
+    return (_safeData(data)['status'] ?? 'NEW')
+        .toString()
+        .toUpperCase();
   }
 
   @override
@@ -100,54 +103,62 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   }
 
   Future<void> _initializeVoice() async {
-    await _flutterTts.setLanguage('en-IN');
-    await _flutterTts.setSpeechRate(0.45);
-    await _flutterTts.setVolume(1.0);
+    try {
+      await _flutterTts.setLanguage('en-IN');
+      await _flutterTts.setSpeechRate(0.45);
+      await _flutterTts.setVolume(1.0);
 
-    _flutterTts.setCompletionHandler(() {
-      _isSpeaking = false;
-    });
+      _flutterTts.setCompletionHandler(() {
+        _isSpeaking = false;
+      });
 
-    _flutterTts.setErrorHandler((message) {
+      _flutterTts.setErrorHandler((message) {
+        _isSpeaking = false;
+      });
+    } catch (e) {
       _isSpeaking = false;
-    });
+    }
   }
 
   void _listenForNewOrders() {
     _orderSubscription = FirebaseFirestore.instance
         .collection('orders')
         .snapshots()
-        .listen((snapshot) {
-      if (!_firstSnapshotReceived) {
-        for (final doc in snapshot.docs) {
-          _knownOrderEligibility[doc.id] =
+        .listen(
+      (snapshot) {
+        if (!_firstSnapshotReceived) {
+          for (final doc in snapshot.docs) {
+            _knownOrderEligibility[doc.id] =
+                _isEligibleForKitchen(doc.data());
+          }
+
+          _firstSnapshotReceived = true;
+          return;
+        }
+
+        for (final change in snapshot.docChanges) {
+          final doc = change.doc;
+          final eligible =
               _isEligibleForKitchen(doc.data());
+
+          final previouslyEligible =
+              _knownOrderEligibility[doc.id] ?? false;
+
+          _knownOrderEligibility[doc.id] = eligible;
+
+          final status = _getStatus(doc.data());
+
+          if (eligible &&
+              status == 'NEW' &&
+              !previouslyEligible) {
+            _playNewOrderAlert();
+          }
         }
-
-        _firstSnapshotReceived = true;
-        return;
-      }
-
-      for (final change in snapshot.docChanges) {
-        final doc = change.doc;
-
-        final eligible =
-            _isEligibleForKitchen(doc.data());
-
-        final previouslyEligible =
-            _knownOrderEligibility[doc.id] ?? false;
-
-        _knownOrderEligibility[doc.id] = eligible;
-
-        final status = _getStatus(doc.data());
-
-        if (eligible &&
-            status == 'NEW' &&
-            !previouslyEligible) {
-          _playNewOrderAlert();
-        }
-      }
-    });
+      },
+      onError: (error) {
+        debugPrint('Kitchen order listener error: $error');
+      },
+    );
   }
 
   Future<void> _playNewOrderAlert() async {
@@ -176,6 +187,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   }
 
   Future<void> _toggleVoiceAlert(bool value) async {
+    if (!mounted) return;
+
     setState(() {
       _voiceAlertOn = value;
     });
@@ -197,33 +210,71 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   Future<void> _updateOrderStatus(
     BuildContext context,
     String orderId,
+    String currentStatus,
     String newStatus,
   ) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null || user.uid != ownerUid) {
+      _showMessage(context, 'केवल Owner Order Update कर सकता है।');
+      return;
+    }
+
     try {
-      await FirebaseFirestore.instance
+      final orderRef = FirebaseFirestore.instance
           .collection('orders')
-          .doc(orderId)
-          .update({
-        'status': newStatus,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+          .doc(orderId);
+
+      await FirebaseFirestore.instance.runTransaction(
+        (transaction) async {
+          final orderSnapshot =
+              await transaction.get(orderRef);
+
+          if (!orderSnapshot.exists) {
+            throw Exception('Order नहीं मिला।');
+          }
+
+          final data = orderSnapshot.data() ?? {};
+
+          final actualStatus = _getStatus(data);
+
+          if (actualStatus != currentStatus) {
+            throw Exception(
+              'Order Status बदल चुका है। दोबारा जाँचें।',
+            );
+          }
+
+          if (!_isEligibleForKitchen(data)) {
+            throw Exception(
+              'UPI Payment अभी Verify नहीं हुआ है।',
+            );
+          }
+
+          transaction.update(orderRef, {
+            'status': newStatus,
+            'updatedAt': FieldValue.serverTimestamp(),
+            'statusUpdatedBy': user.uid,
+          });
+        },
+      );
 
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Order Status: $newStatus'),
-          ),
-        );
+        _showMessage(context, 'Order Status: $newStatus');
       }
     } catch (e) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Status Update नहीं हुआ: $e'),
-          ),
+        _showMessage(
+          context,
+          'Status Update नहीं हुआ: $e',
         );
       }
     }
+  }
+
+  void _showMessage(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
   Widget _statusButton(
@@ -261,6 +312,7 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
           _updateOrderStatus(
             context,
             orderId,
+            status,
             nextStatus,
           );
         },
@@ -274,6 +326,23 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
     );
   }
 
+  Future<void> _goBack() async {
+    if (_isLeaving || !mounted) return;
+
+    _isLeaving = true;
+
+    await _flutterTts.stop();
+    _isSpeaking = false;
+
+    await _restoreScreenMode();
+
+    if (mounted && Navigator.canPop(context)) {
+      Navigator.pop(context);
+    } else {
+      _isLeaving = false;
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
@@ -285,11 +354,15 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+
     _orderSubscription?.cancel();
+
     _flutterTts.stop();
     _flutterTts.setCompletionHandler(() {});
     _flutterTts.setErrorHandler((message) {});
+
     _restoreScreenMode();
+
     super.dispose();
   }
 
@@ -298,7 +371,15 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
     return Scaffold(
       backgroundColor: const Color(0xFFF5F5F5),
       appBar: AppBar(
-        title: const Text('ITI FAST FOOD BALA - KITCHEN'),
+        leading: IconButton(
+          tooltip: 'Back to Owner Dashboard',
+          onPressed: _goBack,
+          icon: const Icon(Icons.arrow_back),
+        ),
+        title: const Text(
+          'ITI FAST FOOD BALA - KITCHEN',
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
         backgroundColor: Colors.red,
         foregroundColor: Colors.white,
         actions: [
@@ -338,7 +419,6 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
 
           final orders = snapshot.data?.docs ?? [];
 
-          // केवल योग्य भुगतान वाले ऑर्डर।
           final kitchenOrders = orders.where((doc) {
             return _isEligibleForKitchen(doc.data());
           }).toList();
@@ -368,18 +448,15 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
               ),
               Expanded(
                 child: Row(
-                  crossAxisAlignment:
-                      CrossAxisAlignment.stretch,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: statuses.map((status) {
                     final list = kitchenOrders.where((doc) {
                       return _getStatus(doc.data()) == status;
                     }).toList();
 
                     list.sort((a, b) {
-                      final aTime =
-                          _safeData(a.data())['createdAt'];
-                      final bTime =
-                          _safeData(b.data())['createdAt'];
+                      final aTime = a.data()['createdAt'];
+                      final bTime = b.data()['createdAt'];
 
                       if (aTime is Timestamp &&
                           bTime is Timestamp) {
@@ -394,18 +471,14 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                         margin: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
                           color: Colors.white,
-                          borderRadius:
-                              BorderRadius.circular(10),
-                          border: Border.all(
-                            color: Colors.grey,
-                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: Colors.grey),
                         ),
                         child: Column(
                           children: [
                             Container(
                               width: double.infinity,
-                              padding:
-                                  const EdgeInsets.all(12),
+                              padding: const EdgeInsets.all(12),
                               color: status == 'NEW'
                                   ? Colors.red
                                   : status == 'PREPARING'
@@ -428,15 +501,11 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                     )
                                   : ListView.builder(
                                       itemCount: list.length,
-                                      itemBuilder:
-                                          (context, index) {
+                                      itemBuilder: (context, index) {
                                         final doc = list[index];
+                                        final data = _safeData(doc.data());
 
-                                        final data =
-                                            _safeData(doc.data());
-
-                                        final items =
-                                            data['items'] ?? [];
+                                        final items = data['items'];
 
                                         final orderNumber =
                                             data['orderNumber']
@@ -444,32 +513,26 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                 'पुराना Order';
 
                                         return Card(
-                                          margin:
-                                              const EdgeInsets.all(8),
+                                          margin: const EdgeInsets.all(8),
                                           child: Padding(
-                                            padding:
-                                                const EdgeInsets.all(10),
+                                            padding: const EdgeInsets.all(10),
                                             child: Column(
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
                                                 Text(
                                                   orderNumber,
-                                                  style:
-                                                      const TextStyle(
+                                                  style: const TextStyle(
                                                     fontSize: 25,
-                                                    fontWeight:
-                                                        FontWeight.bold,
+                                                    fontWeight: FontWeight.bold,
                                                     color: Colors.red,
                                                   ),
                                                 ),
                                                 const Divider(),
                                                 Text(
                                                   'Customer: ${data['customerName'] ?? '-'}',
-                                                  style:
-                                                      const TextStyle(
-                                                    fontWeight:
-                                                        FontWeight.bold,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
                                                 Text(
@@ -478,10 +541,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                 const SizedBox(height: 8),
                                                 const Text(
                                                   'FOOD ITEMS:',
-                                                  style:
-                                                      TextStyle(
-                                                    fontWeight:
-                                                        FontWeight.bold,
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
                                                 if (items is List)
@@ -492,20 +553,20 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
                                                       );
                                                     }
 
-                                                    return const Text(
-                                                      'Item',
-                                                    );
+                                                    return const Text('Item');
                                                   }),
                                                 const SizedBox(height: 8),
                                                 Text(
                                                   'Type: ${data['orderType'] ?? '-'}',
                                                 ),
+                                                if (data['deliveryAddress'] != null)
+                                                  Text(
+                                                    'Address: ${data['deliveryAddress']}',
+                                                  ),
                                                 Text(
                                                   'Total: ₹${data['grandTotal'] ?? data['totalPrice'] ?? 0}',
-                                                  style:
-                                                      const TextStyle(
-                                                    fontWeight:
-                                                        FontWeight.bold,
+                                                  style: const TextStyle(
+                                                    fontWeight: FontWeight.bold,
                                                   ),
                                                 ),
                                                 const SizedBox(height: 10),
