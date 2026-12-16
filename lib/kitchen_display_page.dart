@@ -118,7 +118,7 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
 
         _knownOrderEligibility[doc.id] = eligible;
 
-        final status = doc.data()['status'] ?? 'NEW';
+        final status = doc.data()?['status'] ?? 'NEW';
 
         if (eligible &&
             status == 'NEW' &&
