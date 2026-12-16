@@ -76,10 +76,11 @@ jobs:
               app.write_text(a)
           PY
       
+      
       - name: Install Android NDK
         run: |
-          yes | sdkmanager --install "ndk;28.2.13676358"
-          
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;28.2.13676358"
+                  
       - name: Install dependencies
         run: flutter pub get
 
