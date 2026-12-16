@@ -7,8 +7,9 @@ import 'daily_ledger_page.dart';
 import 'orders_management_page.dart';
 import 'subscription_management_page.dart';
 import 'kitchen_display_page.dart';
+import 'menu_management_page.dart';
 
-const String ownerDefaultWelcomeMessage =
+const String defaultWelcomeMessage =
     'Electrician का हुनर और Fast Food का स्वाद he babal,,,\n'
     'ITI FAST FOOD BALA — दोनों में he kamal! ,,,\n'
     'करंट जैसी Speed, स्वाद का खजाना,\n'
@@ -17,11 +18,8 @@ const String ownerDefaultWelcomeMessage =
 class OwnerDashboardPage extends StatelessWidget {
   const OwnerDashboardPage({super.key});
 
-  CollectionReference<Map<String, dynamic>> get _settings =>
-      FirebaseFirestore.instance.collection('shop_config');
-
-  DocumentReference<Map<String, dynamic>> get _settingsDocument =>
-      _settings.doc('settings');
+  final String settingsCollection = 'shop_config';
+  final String settingsDocument = 'settings';
 
   Future<void> _updateSetting(
     BuildContext context,
@@ -29,32 +27,32 @@ class OwnerDashboardPage extends StatelessWidget {
     bool value,
   ) async {
     try {
-      await _settingsDocument.set({
+      await FirebaseFirestore.instance
+          .collection(settingsCollection)
+          .doc(settingsDocument)
+          .set({
         field: value,
         'updatedAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              field == 'shopOpen'
-                  ? (value
-                      ? 'Shop OPEN कर दी गई।'
-                      : 'Shop CLOSED कर दी गई।')
-                  : (value
-                      ? 'Home Delivery ON कर दी गई।'
-                      : 'Home Delivery OFF कर दी गई।'),
-            ),
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            field == 'shopOpen'
+                ? (value ? 'Shop OPEN कर दी गई।' : 'Shop CLOSED कर दी गई।')
+                : (value
+                    ? 'Home Delivery ON कर दी गई।'
+                    : 'Home Delivery OFF कर दी गई।'),
           ),
-        );
-      }
+        ),
+      );
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Setting Save नहीं हुई: $e')),
-        );
-      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Setting Save नहीं हुई: $e')),
+      );
     }
   }
 
@@ -66,106 +64,81 @@ class OwnerDashboardPage extends StatelessWidget {
       text: currentMessage,
     );
 
-    final formKey = GlobalKey<FormState>();
-
-    final shouldSave = await showDialog<bool>(
+    final result = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Welcome Message बदलें'),
-          content: Form(
-            key: formKey,
-            child: TextFormField(
-              controller: controller,
-              maxLines: 6,
-              maxLength: 500,
-              decoration: const InputDecoration(
-                labelText: 'Customer Home Screen Message',
-                hintText: 'अपना Welcome Message लिखें',
-                border: OutlineInputBorder(),
-                alignLabelWithHint: true,
-              ),
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Welcome Message खाली नहीं हो सकता।';
-                }
-                return null;
-              },
-            ),
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Welcome Message बदलें'),
+        content: TextField(
+          controller: controller,
+          maxLines: 6,
+          maxLength: 500,
+          decoration: const InputDecoration(
+            border: OutlineInputBorder(),
+            hintText: 'अपना Welcome Message लिखें',
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.red,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: () {
-                if (formKey.currentState!.validate()) {
-                  Navigator.pop(dialogContext, true);
-                }
-              },
-              child: const Text('Save Message'),
-            ),
-          ],
-        );
-      },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
     );
 
-    if (shouldSave == true) {
+    if (result == true && controller.text.trim().isNotEmpty) {
       try {
-        await _settingsDocument.set({
+        await FirebaseFirestore.instance
+            .collection(settingsCollection)
+            .doc(settingsDocument)
+            .set({
           'welcomeMessage': controller.text.trim(),
           'updatedAt': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
 
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Welcome Message सफलतापूर्वक Save हो गया।',
-              ),
-            ),
-          );
-        }
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Welcome Message Save हो गया।'),
+          ),
+        );
       } catch (e) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Welcome Message Save नहीं हुआ: $e'),
-            ),
-          );
-        }
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Save नहीं हुआ: $e')),
+        );
       }
     }
 
     controller.dispose();
   }
 
-  Widget _dashboardButton({
-    required BuildContext context,
+  Widget _pageTile(
+    BuildContext context, {
     required IconData icon,
     required String title,
     required String subtitle,
-    required VoidCallback onTap,
+    required Widget page,
   }) {
     return Card(
       child: ListTile(
-        leading: Icon(
-          icon,
-          color: Colors.red,
-          size: 35,
-        ),
+        leading: Icon(icon, color: Colors.red, size: 35),
         title: Text(
           title,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
         subtitle: Text(subtitle),
         trailing: const Icon(Icons.arrow_forward_ios),
-        onTap: onTap,
+        onTap: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => page),
+          );
+        },
       ),
     );
   }
@@ -180,7 +153,10 @@ class OwnerDashboardPage extends StatelessWidget {
         foregroundColor: Colors.white,
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: _settingsDocument.snapshots(),
+        stream: FirebaseFirestore.instance
+            .collection(settingsCollection)
+            .doc(settingsDocument)
+            .snapshots(),
         builder: (context, snapshot) {
           final data = snapshot.data?.data() ?? {};
 
@@ -193,13 +169,12 @@ class OwnerDashboardPage extends StatelessWidget {
                   ? data['homeDeliveryEnabled'] as bool
                   : true;
 
-          final savedMessage = data['welcomeMessage'];
-
+          final savedWelcome = data['welcomeMessage'];
           final welcomeMessage =
-              savedMessage is String &&
-                      savedMessage.trim().isNotEmpty
-                  ? savedMessage
-                  : ownerDefaultWelcomeMessage;
+              savedWelcome is String &&
+                      savedWelcome.trim().isNotEmpty
+                  ? savedWelcome
+                  : defaultWelcomeMessage;
 
           return ListView(
             padding: const EdgeInsets.all(16),
@@ -226,36 +201,6 @@ class OwnerDashboardPage extends StatelessWidget {
                   ),
                 ),
 
-              // Welcome Message Management
-              Card(
-                child: ListTile(
-                  leading: const Icon(
-                    Icons.edit_note,
-                    color: Colors.red,
-                    size: 35,
-                  ),
-                  title: const Text(
-                    'Home Screen Welcome Message',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  subtitle: Text(
-                    welcomeMessage,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(Icons.edit),
-                  onTap: snapshot.hasError
-                      ? null
-                      : () => _editWelcomeMessage(
-                            context,
-                            welcomeMessage,
-                          ),
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              // Shop OPEN / CLOSED
               Card(
                 child: SwitchListTile(
                   secondary: Icon(
@@ -274,20 +219,23 @@ class OwnerDashboardPage extends StatelessWidget {
                   activeThumbColor: Colors.green,
                   onChanged: snapshot.hasError
                       ? null
-                      : (value) {
-                          _updateSetting(context, 'shopOpen', value);
-                        },
+                      : (value) => _updateSetting(
+                            context,
+                            'shopOpen',
+                            value,
+                          ),
                 ),
               ),
 
               const SizedBox(height: 10),
 
-              // Home Delivery ON / OFF
               Card(
                 child: SwitchListTile(
                   secondary: Icon(
                     Icons.delivery_dining,
-                    color: deliveryEnabled ? Colors.green : Colors.red,
+                    color: deliveryEnabled
+                        ? Colors.green
+                        : Colors.red,
                     size: 35,
                   ),
                   title: const Text(
@@ -303,107 +251,98 @@ class OwnerDashboardPage extends StatelessWidget {
                   activeThumbColor: Colors.green,
                   onChanged: snapshot.hasError
                       ? null
-                      : (value) {
-                          _updateSetting(
+                      : (value) => _updateSetting(
                             context,
                             'homeDeliveryEnabled',
                             value,
-                          );
-                        },
+                          ),
                 ),
               ),
 
               const SizedBox(height: 10),
 
-              // Orders Management
-              _dashboardButton(
-                context: context,
+              _pageTile(
+                context,
+                icon: Icons.restaurant_menu,
+                title: 'Menu Management',
+                subtitle:
+                    'Food जोड़ें, Edit करें, Delete करें और Availability बदलें',
+                page: const MenuManagementPage(),
+              ),
+
+              const SizedBox(height: 10),
+
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.edit_note,
+                    color: Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Welcome Message बदलें',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'Customer Home Screen का संदेश बदलें',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () => _editWelcomeMessage(
+                    context,
+                    welcomeMessage,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
+              _pageTile(
+                context,
                 icon: Icons.receipt_long,
                 title: 'Orders Management',
                 subtitle: 'ग्राहकों के ऑर्डर देखें और Status बदलें',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const OrdersManagementPage(),
-                    ),
-                  );
-                },
+                page: const OrdersManagementPage(),
               ),
 
               const SizedBox(height: 10),
 
-              // Membership Management
-              _dashboardButton(
-                context: context,
+              _pageTile(
+                context,
                 icon: Icons.workspace_premium,
                 title: 'Membership Management',
                 subtitle:
-                    'Prime और Prime Plus Requests Verify, Reject और Activate करें',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const SubscriptionManagementPage(),
-                    ),
-                  );
-                },
+                    'Prime और Prime Plus Requests Verify और Activate करें',
+                page: const SubscriptionManagementPage(),
               ),
 
               const SizedBox(height: 10),
 
-              // Kitchen Display
-              _dashboardButton(
-                context: context,
+              _pageTile(
+                context,
                 icon: Icons.kitchen,
                 title: 'Kitchen Display',
                 subtitle: 'नए Orders और Kitchen Status देखें',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const KitchenDisplayPage(),
-                    ),
-                  );
-                },
+                page: const KitchenDisplayPage(),
               ),
 
               const SizedBox(height: 10),
 
-              // Payment Settings
-              _dashboardButton(
-                context: context,
+              _pageTile(
+                context,
                 icon: Icons.qr_code_2,
                 title: 'Payment QR & UPI Management',
                 subtitle: 'अपना QR Code और UPI ID सेट करें',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          const OwnerPaymentSettingsPage(),
-                    ),
-                  );
-                },
+                page: const OwnerPaymentSettingsPage(),
               ),
 
               const SizedBox(height: 10),
 
-              // Daily Ledger
-              _dashboardButton(
-                context: context,
+              _pageTile(
+                context,
                 icon: Icons.account_balance_wallet,
                 title: 'Daily Cash / PhonePe हिसाब',
                 subtitle: 'आज की कमाई, खर्च और Closing Balance',
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => const DailyLedgerPage(),
-                    ),
-                  );
-                },
+                page: const DailyLedgerPage(),
               ),
             ],
           );
