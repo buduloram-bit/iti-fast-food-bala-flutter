@@ -33,10 +33,22 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
   final String upiId = '6372892830-3@ybl';
 
+  late Future<Map<String, dynamic>> membershipFuture;
+
   int get foodSubtotal => widget.totalPrice;
 
+  @override
+  void initState() {
+    super.initState();
+    membershipFuture = getMembership();
+  }
+
   Future<Map<String, dynamic>> getMembership() async {
-    final user = FirebaseAuth.instance.currentUser!;
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      throw Exception('CUSTOMER_NOT_LOGGED_IN');
+    }
 
     final doc = await FirebaseFirestore.instance
         .collection('subscriptions')
@@ -69,6 +81,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     if (planId == 'prime_plus') {
       return {
         'planId': 'prime_plus',
+        'discount:': 0,
         'discount': foodSubtotal > 100 ? 20 : 0,
         'deliveryFree': true,
       };
@@ -135,6 +148,33 @@ class _CheckoutPageState extends State<CheckoutPage> {
       return;
     }
 
+    // Cart की कीमत और Quantity जाँचें।
+    int calculatedSubtotal = 0;
+    int calculatedItems = 0;
+
+    for (final item in widget.items) {
+      final price = item['price'];
+      final quantity = item['quantity'];
+
+      if (price is! num ||
+          quantity is! num ||
+          price <= 0 ||
+          quantity <= 0 ||
+          quantity != quantity.toInt()) {
+        showMessage('Cart में गलत Item जानकारी है।');
+        return;
+      }
+
+      calculatedSubtotal += price.toInt() * quantity.toInt();
+      calculatedItems += quantity.toInt();
+    }
+
+    if (calculatedSubtotal != foodSubtotal ||
+        calculatedItems != widget.totalItems) {
+      showMessage('Cart Total सही नहीं है। Cart दोबारा जाँचें।');
+      return;
+    }
+
     if (orderType == 'Home Delivery') {
       if (foodSubtotal <= 200) {
         showMessage(
@@ -152,11 +192,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
         showMessage('Home Delivery में UPI Online Payment जरूरी है।');
         return;
       }
-
-      if (utr.isEmpty) {
-        showMessage('UPI Transaction ID / UTR भरें।');
-        return;
-      }
     }
 
     if (paymentMethod == 'Online Payment' && utr.isEmpty) {
@@ -169,7 +204,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     try {
       final firestore = FirebaseFirestore.instance;
 
-      // दुकान और Delivery की वर्तमान स्थिति जाँचें।
+      // दुकान की स्थिति जाँचें।
       final shopDoc = await firestore
           .collection('settings')
           .doc('shop_config')
@@ -181,12 +216,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
         throw Exception('SHOP_CLOSED');
       }
 
+      // Home Delivery चालू है या नहीं।
       if (orderType == 'Home Delivery' &&
           shopData['homeDeliveryEnabled'] != true) {
         throw Exception('DELIVERY_DISABLED');
       }
 
-      // सक्रिय Membership और छूट जाँचें।
+      // Membership की ताजा जानकारी पढ़ें।
       final membership = await getMembership();
 
       final discount = membership['discount'] as int;
@@ -197,6 +233,10 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
       final grandTotal =
           foodSubtotal + deliveryCharge - discount;
+
+      if (grandTotal < 0) {
+        throw Exception('INVALID_TOTAL');
+      }
 
       final paymentStatus =
           paymentMethod == 'Online Payment'
@@ -240,6 +280,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
       late String orderNumber;
 
+      // एक Transaction में Counter और Order सेव करें।
       await firestore.runTransaction((transaction) async {
         final counterSnapshot =
             await transaction.get(counterRef);
@@ -282,7 +323,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
             'Membership Discount: ₹$discount\n'
             'Delivery Charge: ₹$deliveryCharge\n'
             'Grand Total: ₹$grandTotal\n\n'
-            'Payment Owner द्वारा Verify होने के बाद Confirm होगा।',
+            'Online Payment Owner द्वारा Verify होने के बाद Confirm होगा।',
           ),
           actions: [
             TextButton(
@@ -309,6 +350,8 @@ class _CheckoutPageState extends State<CheckoutPage> {
         showMessage('अभी Home Delivery बंद है। Pickup चुनें।');
       } else if (e.toString().contains('ORDER_COUNTER_MISSING')) {
         showMessage('Order Counter नहीं मिला। Owner से संपर्क करें।');
+      } else if (e.toString().contains('INVALID_TOTAL')) {
+        showMessage('Order का Total गलत है।');
       } else {
         showMessage('Order भेजने में गलती हुई। दोबारा कोशिश करें।');
       }
@@ -341,14 +384,27 @@ class _CheckoutPageState extends State<CheckoutPage> {
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: FutureBuilder<Map<String, dynamic>>(
-          future: getMembership(),
+          future: membershipFuture,
           builder: (context, snapshot) {
-            final membership = snapshot.data ??
-                {
-                  'planId': 'none',
-                  'discount': 0,
-                  'deliveryFree': false,
-                };
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(30),
+                  child: CircularProgressIndicator(),
+                ),
+              );
+            }
+
+            if (snapshot.hasError) {
+              return const Center(
+                child: Text(
+                  'Membership जानकारी लोड नहीं हुई। इंटरनेट जाँचें और दोबारा कोशिश करें।',
+                  textAlign: TextAlign.center,
+                ),
+              );
+            }
+
+            final membership = snapshot.data!;
 
             final discount = membership['discount'] as int;
             final deliveryFree =
@@ -370,6 +426,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+
                 const SizedBox(height: 10),
 
                 ...widget.items.map((item) {
@@ -390,9 +447,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 Text('Total Items: ${widget.totalItems}'),
                 Text('Food Subtotal: ₹$foodSubtotal'),
 
-                Text(
-                  'Membership: ${membership['planId']}',
-                ),
+                Text('Membership: ${membership['planId']}'),
 
                 Text(
                   'Membership Discount: -₹$discount',
@@ -419,6 +474,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
+
                 const SizedBox(height: 12),
 
                 TextField(
@@ -428,6 +484,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     border: OutlineInputBorder(),
                   ),
                 ),
+
                 const SizedBox(height: 12),
 
                 TextField(
@@ -543,6 +600,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
                 if (paymentMethod == 'Online Payment') ...[
                   const SizedBox(height: 10),
+
                   const Text(
                     'UPI Payment',
                     style: TextStyle(
@@ -550,6 +608,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+
                   const SizedBox(height: 8),
 
                   SelectableText(
@@ -564,7 +623,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   const SizedBox(height: 10),
 
                   const Text(
-                    'UPI से Payment करने के बाद Transaction ID / UTR भरें।',
+                    'UPI से Payment करने के बाद Transaction ID / UTR भरें। Owner वास्तविक भुगतान जाँचकर Order Verify करेंगे।',
                   ),
 
                   const SizedBox(height: 10),
