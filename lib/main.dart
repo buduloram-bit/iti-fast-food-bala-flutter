@@ -940,9 +940,6 @@ class _HomePageState extends State<HomePage> {
           );
         },
       ),
-    );
-  }
-}
 
               bottomNavigationBar: StreamBuilder<
                   QuerySnapshot<Map<String, dynamic>>>(
@@ -975,7 +972,7 @@ class _HomePageState extends State<HomePage> {
                         width: double.infinity,
                         height: 52,
                         child: ElevatedButton(
-                          onPressed: !isShopOpen ||
+                          onPressed: onPressed: !shopOpen ||
                                   totalItems == 0 ||
                                   totalPrice == 0
                               ? null
@@ -1001,7 +998,7 @@ class _HomePageState extends State<HomePage> {
                                   );
                                 },
                           child: Text(
-                            !isShopOpen
+                         !shopOpen
                                 ? 'दुकान बंद है'
                                 : totalItems == 0
                                     ? 'पहले Food चुनें'
@@ -1016,11 +1013,8 @@ class _HomePageState extends State<HomePage> {
                     ),
                   );
                 },
-              ),
+             ),
             );
-          },
-        ),
-      );
-    }
   }
 }
+
