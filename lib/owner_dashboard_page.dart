@@ -213,7 +213,35 @@ class OwnerDashboardPage extends StatelessWidget {
               ),
 
               const SizedBox(height: 10),
+                            // Kitchen Display
+              Card(
+                child: ListTile(
+                  leading: const Icon(
+                    Icons.kitchen,
+                    color: Colors.red,
+                    size: 35,
+                  ),
+                  title: const Text(
+                    'Kitchen Display',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: const Text(
+                    'नए Orders और Kitchen Status देखें',
+                  ),
+                  trailing: const Icon(Icons.arrow_forward_ios),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (context) =>
+                            const KitchenDisplayPage(),
+                      ),
+                    );
+                  },
+                ),
+              ),
 
+              const SizedBox(height: 10),
               // Payment Settings
               Card(
                 child: ListTile(
