@@ -26,6 +26,14 @@ jobs:
       - name: Create Android and Web platform files
         run: flutter create --platforms=android,web --org com.itifastfoodbala --project-name app .
 
+      - name: Configure Android Gradle
+        run: |
+          mkdir -p android
+          touch android/gradle.properties
+          echo "android.useAndroidX=true" >> android/gradle.properties
+          echo "android.enableJetifier=true" >> android/gradle.properties
+          echo "android.newDsl=false" >> android/gradle.properties
+
       - name: Add Firebase configuration
         run: |
           test -f google-services.json
@@ -37,52 +45,72 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import re
-          settings = next(
-              (p for p in [
-                  Path("android/settings.gradle.kts"),
-                  Path("android/settings.gradle")
-              ] if p.exists()),
-              None
-          )
 
-          app = next(
-              (p for p in [
-                  Path("android/app/build.gradle.kts"),
-                  Path("android/app/build.gradle")
-              ] if p.exists()),
-              None
-          )
-          if settings is None or app is None:
-              raise SystemExit("Android Gradle files not found")
+          settings = Path("android/settings.gradle.kts")
+          app = Path("android/app/build.gradle.kts")
+
+          if not settings.exists() or not app.exists():
+              raise SystemExit("Android Gradle files missing")
 
           s = settings.read_text()
+          s = re.sub(
+              r'id\("com.android.application"\)\s+version\s+"[^"]+"',
+              'id("com.android.application") version "8.9.1"',
+              s
+          )
+          s = re.sub(
+              r'id\("org.jetbrains.kotlin.android"\)\s+version\s+"[^"]+"',
+              'id("org.jetbrains.kotlin.android") version "2.1.20"',
+              s
+          )
+
           if "com.google.gms.google-services" not in s:
-              s = re.sub(
-                  r"plugins\s*\{",
-                  lambda m: m.group(0) + '\n    id("com.google.gms.google-services") version "4.6.0" apply false',
-                  s,
-                  count=1
+              s = s.replace(
+                  "plugins {",
+                  'plugins {\n    id("com.google.gms.google-services") version "4.4.2" apply false',
+                  1
               )
-              settings.write_text(s)
+
+          settings.write_text(s)
 
           a = app.read_text()
           if "com.google.gms.google-services" not in a:
-              a = re.sub(
-                  r"plugins\s*\{",
-                  lambda m: m.group(0) + '\n    id("com.google.gms.google-services")',
-                  a,
-                  count=1
+              a = a.replace(
+                  "plugins {",
+                  'plugins {\n    id("com.google.gms.google-services")',
+                  1
               )
-              app.write_text(a)
+          app.write_text(a)
           PY
-      
-      
+
       - name: Install Android NDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --install "ndk;28.2.13676358"
-                  
+
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Patch POS Printer Android Gradle
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import glob
+          import re
+
+          files = glob.glob(
+              str(Path.home() / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts")
+          )
+
+          if not files:
+              raise SystemExit("POS Printer Android Gradle file not found")
+
+          for name in files:
+              p = Path(name)
+              s = p.read_text()
+              s = re.sub(r'^\s*targetSdk\s*=\s*34\s*\n', '', s, flags=re.M)
+              p.write_text(s)
+              print("Patched:", p)
+          PY
 
       - name: Generate App Icon
         run: dart run flutter_launcher_icons
@@ -120,4 +148,3 @@ jobs:
       - name: Deploy Website
         id: deployment
         uses: actions/deploy-pages@v4
-        
