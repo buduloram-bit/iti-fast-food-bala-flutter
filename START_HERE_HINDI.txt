@@ -1,0 +1,22 @@
+ITI FAST FOOD BALA — GITHUB UPLOAD GUIDE
+
+1. Is ZIP ko Extract karein.
+2. Andar `iti-fast-food-bala-flutter-main` folder kholein.
+3. Is folder ke ANDAR ki sabhi files/folders ko apne GitHub repository ke ROOT me upload karein. Folder ko ek aur folder ke andar nest na karein.
+4. GitHub me commit/push karein.
+5. Actions tab > Build ITI FAST FOOD BALA Android APK > Run workflow (ya main par push karne ke baad automatic run).
+6. Green/SUCCESS run ke Artifacts me `ITI-FAST-FOOD-BALA-APK` download karein.
+7. Firebase CLI commands ke liye `docs/FIREBASE_SETUP_HI.md` dekhein.
+
+IMPORTANT:
+- Owner Firebase Auth UID rules me `ew8DK3B6dEhvwZXnkDTKrroducx1` set hai. Agar aapka actual Owner UID alag hai to firestore.rules aur Dart ownerUid constants ko update karna hoga.
+- Owner login email `buduloram@gmail.com`; password ZIP me nahi hai aur kisi ko share na karein.
+- Flutter compile yahan run nahi hua; GitHub Actions ka green result pehla compile check hai. APK ko phone aur MPrinter MPT-II par test karein.
+- UPI payment ko Owner PhonePe/UPI app me real credit dekhkar verify karein.
+
+
+8. Is source ZIP me android/ folder jaanbujhkar include nahi hai. GitHub Actions workflow build ke waqt Flutter se Android files generate karta hai. Android naam ka khali folder manually na banayein.
+9. GitHub ROOT me .gitignore aur analysis_options.yaml bhi upload karein; ye ZIP me diye gaye hain.
+10. pubspec.lock flutter pub get ke waqt generate hoga. Khali pubspec.lock file na banayein.
+11. Firebase Rules publish karne se pehle Firebase Authentication me Owner account ka UID confirm karein. Guide me diya UID alag ho to rules aur Dart constants update karne honge.
+12. GitHub Actions ka pehla successful build compile check hai. APK ko phone aur MPrinter MPT-II par alag se test karein.
