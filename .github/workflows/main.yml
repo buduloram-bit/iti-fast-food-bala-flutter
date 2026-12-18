@@ -95,8 +95,8 @@ jobs:
           import re
 
           files = glob.glob(
-              str(Path.home()) / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts"
-          )
+    str(Path.home() / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts")
+)
 
           if not files:
               raise SystemExit("POS Printer Android Gradle file not found")
