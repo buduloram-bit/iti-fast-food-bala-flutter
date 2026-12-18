@@ -87,6 +87,7 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      
       - name: Patch POS Printer Android Gradle
         run: |
           python3 - <<'PY'
@@ -95,8 +96,8 @@ jobs:
           import re
 
           files = glob.glob(
-    str(Path.home() / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts")
-)
+              str(Path.home() / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts")
+          )
 
           if not files:
               raise SystemExit("POS Printer Android Gradle file not found")
@@ -107,6 +108,7 @@ jobs:
               s = re.sub(r'^\s*targetSdk\s*=\s*34\s*\n', '', s, flags=re.M)
               p.write_text(s)
               print("Patched:", p)
+         
           PY
 
       - name: Generate App Icon
