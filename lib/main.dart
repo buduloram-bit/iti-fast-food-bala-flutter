@@ -9,6 +9,8 @@ import 'checkout_page.dart';
 import 'owner_dashboard_page.dart';
 import 'customer_subscription_page.dart';
 import 'customer_orders_page.dart';
+import 'owner_tools_page.dart';
+import 'notifications_page.dart';
 
 const String ownerEmail = 'buduloram@gmail.com';
 
@@ -591,7 +593,7 @@ class _HomePageState extends State<HomePage> {
           IconButton(
             icon: const Icon(Icons.notifications),
             onPressed: () {
-              showMessage(context, 'अभी कोई नई Notification नहीं है');
+              Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerNotificationsPage()));
             },
           ),
           PopupMenuButton<String>(
@@ -610,6 +612,8 @@ class _HomePageState extends State<HomePage> {
                     builder: (_) => const CustomerSubscriptionPage(),
                   ),
                 );
+              } else if (value == 'feedback') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const CustomerExtrasPage()));
               } else if (value == 'account') {
                 final user = FirebaseAuth.instance.currentUser;
                 showMessage(
@@ -649,6 +653,10 @@ class _HomePageState extends State<HomePage> {
               PopupMenuItem(
                 value: 'prime_plus',
                 child: Text('Prime Plus Membership'),
+              ),
+              PopupMenuItem(
+                value: 'feedback',
+                child: Text('Feedback & Rewards'),
               ),
               PopupMenuItem(
                 value: 'help',

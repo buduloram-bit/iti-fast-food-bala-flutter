@@ -8,6 +8,9 @@ import 'orders_management_page.dart';
 import 'subscription_management_page.dart';
 import 'kitchen_display_page.dart';
 import 'menu_management_page.dart';
+import 'owner_tools_page.dart';
+import 'notifications_page.dart';
+import 'backup_restore_page.dart';
 
 const String defaultWelcomeMessage =
     'Electrician का हुनर और Fast Food का स्वाद he babal,,,\n'
@@ -298,6 +301,16 @@ class OwnerDashboardPage extends StatelessWidget {
 
               _pageTile(
                 context,
+                icon: Icons.notifications_active,
+                title: 'Notification Center',
+                subtitle: 'सभी ग्राहकों या एक ग्राहक को संदेश भेजें',
+                page: const OwnerNotificationsPage(),
+              ),
+
+              const SizedBox(height: 10),
+
+              _pageTile(
+                context,
                 icon: Icons.receipt_long,
                 title: 'Orders Management',
                 subtitle: 'ग्राहकों के ऑर्डर देखें और Status बदलें',
@@ -343,6 +356,25 @@ class OwnerDashboardPage extends StatelessWidget {
                 title: 'Daily Cash / PhonePe हिसाब',
                 subtitle: 'आज की कमाई, खर्च और Closing Balance',
                 page: const DailyLedgerPage(),
+              ),
+
+              const SizedBox(height: 10),
+              _pageTile(
+                context,
+                icon: Icons.backup,
+                title: 'Backup & Restore',
+                subtitle: 'Firestore का Backup बनाएँ और JSON से Restore करें',
+                page: const BackupRestorePage(),
+              ),
+
+              const SizedBox(height: 10),
+
+              _pageTile(
+                context,
+                icon: Icons.business_center,
+                title: 'All Business Tools',
+                subtitle: 'Offline Billing, Voice, Udhaar, Stock, Reports, Ranking, Staff, Printer और Feedback',
+                page: const OwnerToolsPage(),
               ),
             ],
           );

@@ -2,9 +2,39 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'owner_tools_page.dart';
 
 class OrdersManagementPage extends StatelessWidget {
   const OrdersManagementPage({super.key});
+  static final Set<String> _autoPrintQueuedOrderIds = {};
+
+  Future<void> _autoPrintNewOrders(List<QueryDocumentSnapshot<Map<String, dynamic>>> orders) async {
+    if (!printerReady) return;
+    try {
+      final settings = await FirebaseFirestore.instance.collection('shop_config').doc('settings').get();
+      final config = settings.data() ?? {};
+      if (config['autoPrintNewOrders'] != true || config['autoPrintEnabledAt'] is! Timestamp) return;
+      final enabledAt = (config['autoPrintEnabledAt'] as Timestamp).toDate();
+      for (final doc in orders) {
+        final data = doc.data();
+        final created = data['createdAt'];
+        final paymentPending = _isOnlinePayment(data) && !_isPaymentVerified(data);
+        final ownerConfirmationPending =
+            (data['status'] ?? '').toString().toUpperCase() ==
+                'PENDING_CONFIRMATION';
+        if (data['autoPrintedAt'] != null ||
+            created is! Timestamp ||
+            created.toDate().isBefore(enabledAt) ||
+            paymentPending ||
+            ownerConfirmationPending) continue;
+        if (!_autoPrintQueuedOrderIds.add(doc.id)) continue;
+        try {
+          await printOrderReceipt(data);
+          await doc.reference.update({'autoPrintedAt': FieldValue.serverTimestamp()});
+        } catch (_) { _autoPrintQueuedOrderIds.remove(doc.id); }
+      }
+    } catch (_) {}
+  }
 
   static const String ownerUid = 'ew8DK3B6dEhvwZXnkDTKrroducx1';
 
@@ -95,19 +125,163 @@ class OrdersManagementPage extends StatelessWidget {
 
         transaction.update(orderRef, {
           'paymentStatus': 'VERIFIED',
-          'status': 'NEW',
           'verifiedAt': FieldValue.serverTimestamp(),
           'verifiedBy': owner.uid,
           'updatedAt': FieldValue.serverTimestamp(),
+        });
+        final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
+        transaction.set(notificationRef, {
+          'recipientId': data['customerId'],
+          'title': 'Payment Verified',
+          'message': 'आपके Order ${data['orderNumber'] ?? ''} का भुगतान Verify हो गया है। Order Kitchen में भेज दिया गया है।',
+          'read': false,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdBy': owner.uid,
         });
       });
 
       _showMessage(
         context,
-        'Payment Verified. Order Kitchen में भेज दिया गया।',
+        'Payment Verified. अब Owner Order Confirm कर सकता है।',
       );
     } catch (e) {
       _showMessage(context, 'Verification Error: $e');
+    }
+  }
+
+  Future<void> _confirmOrder(
+    BuildContext context,
+    String orderId,
+  ) async {
+    if (!_isOwner()) {
+      _showMessage(context, 'केवल Owner Order Confirm कर सकते हैं।');
+      return;
+    }
+
+    final owner = FirebaseAuth.instance.currentUser;
+    if (owner == null || owner.uid != ownerUid) {
+      _showMessage(context, 'Owner Login नहीं है।');
+      return;
+    }
+
+    try {
+      final firestore = FirebaseFirestore.instance;
+      final orderRef = firestore.collection('orders').doc(orderId);
+
+      await firestore.runTransaction((transaction) async {
+        final snapshot = await transaction.get(orderRef);
+        if (!snapshot.exists) throw Exception('Order नहीं मिला।');
+
+        final data = snapshot.data()!;
+        final currentStatus = (data['status'] ?? '')
+            .toString()
+            .toUpperCase();
+
+        if (currentStatus != 'PENDING_CONFIRMATION') {
+          throw Exception('यह Order अब Confirmation के लिए उपलब्ध नहीं है।');
+        }
+
+        if (_isOnlinePayment(data) && !_isPaymentVerified(data)) {
+          throw Exception('पहले PhonePe/UPI में पैसा जाँचकर Payment Verify करें।');
+        }
+
+        transaction.update(orderRef, {
+          'status': 'NEW',
+          'confirmedAt': FieldValue.serverTimestamp(),
+          'confirmedBy': owner.uid,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+        final notificationRef = firestore.collection('notifications').doc();
+        transaction.set(notificationRef, {
+          'recipientId': data['customerId'],
+          'title': 'Order Confirmed',
+          'message': 'आपका Order ${data['orderNumber'] ?? ''} Owner ने Confirm कर दिया है। अब Kitchen में तैयार होगा।',
+          'read': false,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdBy': owner.uid,
+        });
+      });
+
+      _showMessage(context, 'Order Confirm हो गया और Kitchen Display में भेज दिया गया।');
+    } catch (e) {
+      _showMessage(context, 'Order Confirm नहीं हुआ: $e');
+    }
+  }
+
+  Future<void> _rejectOrder(
+    BuildContext context,
+    String orderId,
+  ) async {
+    if (!_isOwner()) {
+      _showMessage(context, 'केवल Owner Order Reject कर सकते हैं।');
+      return;
+    }
+
+    final owner = FirebaseAuth.instance.currentUser;
+    if (owner == null || owner.uid != ownerUid) {
+      _showMessage(context, 'Owner Login नहीं है।');
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Reject Order?'),
+        content: const Text('क्या आप इस Order को Reject करना चाहते हैं?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('नहीं'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('हाँ, Reject करें'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return;
+
+    try {
+      final firestore = FirebaseFirestore.instance;
+      final orderRef = firestore.collection('orders').doc(orderId);
+
+      await firestore.runTransaction((transaction) async {
+        final snapshot = await transaction.get(orderRef);
+        if (!snapshot.exists) throw Exception('Order नहीं मिला।');
+        final data = snapshot.data()!;
+        if ((data['status'] ?? '').toString().toUpperCase() !=
+            'PENDING_CONFIRMATION') {
+          throw Exception('यह Order अब Pending नहीं है।');
+        }
+
+        transaction.update(orderRef, {
+          'status': 'CANCELLED',
+          'rejectedAt': FieldValue.serverTimestamp(),
+          'rejectedBy': owner.uid,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+
+        final notificationRef = firestore.collection('notifications').doc();
+        transaction.set(notificationRef, {
+          'recipientId': data['customerId'],
+          'title': 'Order Rejected',
+          'message': 'आपका Order ${data['orderNumber'] ?? ''} Owner द्वारा Reject कर दिया गया है।',
+          'read': false,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdBy': owner.uid,
+        });
+      });
+
+      _showMessage(context, 'Order Reject कर दिया गया।');
+    } catch (e) {
+      _showMessage(context, 'Order Reject नहीं हुआ: $e');
     }
   }
 
@@ -149,6 +323,15 @@ class OrdersManagementPage extends StatelessWidget {
           'status': status,
           'updatedAt': FieldValue.serverTimestamp(),
           'statusUpdatedBy': owner.uid,
+        });
+        final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
+        transaction.set(notificationRef, {
+          'recipientId': data['customerId'],
+          'title': 'Order Status Updated',
+          'message': 'आपके Order ${data['orderNumber'] ?? ''} का नया Status: $status',
+          'read': false,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdBy': owner.uid,
         });
       });
 
@@ -226,6 +409,7 @@ class OrdersManagementPage extends StatelessWidget {
           }
 
           final orders = snapshot.data?.docs ?? [];
+          _autoPrintNewOrders(orders);
 
           if (orders.isEmpty) {
             return const Center(
@@ -290,6 +474,7 @@ class OrdersManagementPage extends StatelessWidget {
                       Text('Customer: ${data['customerName'] ?? '-'}'),
                       Text('Mobile: ${data['mobile'] ?? '-'}'),
                       Text('Order Type: ${data['orderType'] ?? '-'}'),
+                      if (data['isAdvanceOrder'] == true) Text('ADVANCE ORDER: ${data['orderTime'] ?? '-'}', style: const TextStyle(color: Colors.deepOrange, fontWeight: FontWeight.bold)),
                       Text('Address: ${data['address'] ?? '-'}'),
                       Text('Payment: ${data['paymentMethod'] ?? '-'}'),
                       Text('Payment Status: $paymentStatus'),
@@ -307,7 +492,7 @@ class OrdersManagementPage extends StatelessWidget {
                       Text(
                         'Subtotal: ₹${data['foodSubtotal'] ?? data['subtotal'] ?? data['totalPrice'] ?? 0}',
                       ),
-                      Text('Discount: ₹${data['discount'] ?? 0}'),
+                      Text('Membership Discount: ₹${data['membershipDiscount'] ?? data['discount'] ?? 0}'),
                       Text('Delivery: ₹${data['deliveryCharge'] ?? 0}'),
 
                       Text(
@@ -335,6 +520,21 @@ class OrdersManagementPage extends StatelessWidget {
                       }),
 
                       const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: (paymentPending ||
+                                status == 'PENDING_CONFIRMATION')
+                            ? null
+                            : () async {
+                          try {
+                            await printOrderReceipt(data);
+                            _showMessage(context, 'Printer को Reprint आदेश भेजा गया। अगर Printer connect नहीं है तो पहले Owner Tools में connect करें।');
+                          } catch (e) {
+                            _showMessage(context, 'Print नहीं हुआ: $e');
+                          }
+                        },
+                        icon: const Icon(Icons.print),
+                        label: const Text('PRINT / REPRINT BILL'),
+                      ),
 
                       if (paymentPending) ...[
                         const Text(
@@ -379,7 +579,48 @@ class OrdersManagementPage extends StatelessWidget {
 
                       const SizedBox(height: 8),
 
-                      if (!paymentPending)
+                      if (status == 'PENDING_CONFIRMATION') ...[
+                        const Text(
+                          'CUSTOMER ORDER — OWNER CONFIRMATION REQUIRED',
+                          style: TextStyle(
+                            color: Colors.deepOrange,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (paymentPending)
+                          const Text(
+                            'पहले वास्तविक UPI Payment Verify करें, उसके बाद Order Confirm करें।',
+                            style: TextStyle(color: Colors.red),
+                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: ElevatedButton.icon(
+                                onPressed: paymentPending
+                                    ? null
+                                    : () => _confirmOrder(context, doc.id),
+                                icon: const Icon(Icons.check_circle),
+                                label: const Text('CONFIRM ORDER'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.green,
+                                  foregroundColor: Colors.white,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _rejectOrder(context, doc.id),
+                                icon: const Icon(Icons.cancel),
+                                label: const Text('REJECT'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: Colors.red,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ] else if (!paymentPending)
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,

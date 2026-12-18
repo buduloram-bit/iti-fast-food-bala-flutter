@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_tts/flutter_tts.dart';
+import 'owner_tools_page.dart';
 
 class KitchenDisplayPage extends StatefulWidget {
   const KitchenDisplayPage({super.key});
@@ -56,14 +57,27 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   bool _isEligibleForKitchen(Map<String, dynamic>? data) {
     final safeData = _safeData(data);
 
-    if (!_isOnlinePayment(safeData)) {
-      return true;
+    // Customer-submitted orders stay out of Kitchen until Owner confirms them.
+    final status = (safeData['status'] ?? '')
+        .toString()
+        .toUpperCase();
+    if (status == 'PENDING_CONFIRMATION' ||
+        status == 'CANCELLED') {
+      return false;
     }
 
-    return (safeData['paymentStatus'] ?? '')
-            .toString()
-            .toUpperCase() ==
-        'VERIFIED';
+    // Online/UPI orders additionally require manual payment verification.
+    if (_isOnlinePayment(safeData)) {
+      return (safeData['paymentStatus'] ?? '')
+              .toString()
+              .toUpperCase() ==
+          'VERIFIED';
+    }
+
+    return status == 'NEW' ||
+        status == 'PREPARING' ||
+        status == 'READY' ||
+        status == 'COMPLETED';
   }
 
   String _getStatus(Map<String, dynamic>? data) {
@@ -152,6 +166,8 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
               status == 'NEW' &&
               !previouslyEligible) {
             _playNewOrderAlert();
+            final data = doc.data();
+            unawaited(printOrderReceipt(data));
           }
         }
       },

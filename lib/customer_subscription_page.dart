@@ -20,7 +20,23 @@ class _CustomerSubscriptionPageState
   String paymentMethod = 'UPI';
   bool loading = false;
 
-  static const String upiId = '6372892830-3@ybl';
+  String upiId = 'Owner से UPI ID लें';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUpi();
+  }
+
+  Future<void> _loadUpi() async {
+    try {
+      final doc = await db.collection('shop_config').doc('settings').get();
+      final value = doc.data()?['upiId'];
+      if (value is String && value.trim().isNotEmpty && mounted) {
+        setState(() => upiId = value.trim());
+      }
+    } catch (_) {}
+  }
 
   int get price => selectedPlan == 'prime_plus' ? 199 : 149;
 
@@ -206,7 +222,7 @@ class _CustomerSubscriptionPageState
           ),
 
           RadioListTile<String>(
-            value: 'CASH',
+            value: 'Cash',
             groupValue: paymentMethod,
             activeColor: Colors.red,
             title: const Text('Cash Payment'),

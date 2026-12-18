@@ -42,10 +42,16 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
     try {
       final settingsRef = db.collection('shop_config').doc('settings');
       final settings = await settingsRef.get();
-
-      if (settings.data()?['defaultMenuSeeded'] == true) return;
-
       final batch = db.batch();
+      final counterRef = db.collection('counters').doc('orders');
+      final counterSnapshot = await counterRef.get();
+      if (!counterSnapshot.exists) {
+        batch.set(counterRef, {'lastNumber': 0});
+      }
+      if (settings.data()?['defaultMenuSeeded'] == true) {
+        if (!counterSnapshot.exists) await batch.commit();
+        return;
+      }
 
       for (final item in menuItems) {
         final docId = 'default_${item.id}';
@@ -71,6 +77,8 @@ class _MenuManagementPageState extends State<MenuManagementPage> {
         {
           'defaultMenuSeeded': true,
           'defaultMenuSeededAt': FieldValue.serverTimestamp(),
+          'shopOpen': settings.data()?['shopOpen'] ?? true,
+          'homeDeliveryEnabled': settings.data()?['homeDeliveryEnabled'] ?? true,
         },
         SetOptions(merge: true),
       );

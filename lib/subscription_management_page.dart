@@ -118,6 +118,15 @@ class _SubscriptionManagementPageState
             'updatedAt': FieldValue.serverTimestamp(),
           });
         }
+        final notificationRef = firestore.collection('notifications').doc();
+        transaction.set(notificationRef, {
+          'recipientId': customerUid,
+          'title': 'Membership Activated',
+          'message': '${plan['name']} Membership 365 दिनों के लिए Active हो गई है।',
+          'read': false,
+          'createdAt': FieldValue.serverTimestamp(),
+          'createdBy': owner.uid,
+        });
       });
 
       showMessage('Membership सफलतापूर्वक Active हो गई।');
@@ -161,6 +170,15 @@ class _SubscriptionManagementPageState
             'verifiedBy': owner.uid,
             'verifiedAt': FieldValue.serverTimestamp(),
             'updatedAt': FieldValue.serverTimestamp(),
+          });
+          final notificationRef = FirebaseFirestore.instance.collection('notifications').doc();
+          transaction.set(notificationRef, {
+            'recipientId': snapshot.data()?['customerId'],
+            'title': 'Membership Request Rejected',
+            'message': 'आपकी Membership Request स्वीकार नहीं हुई। अधिक जानकारी के लिए दुकान से संपर्क करें।',
+            'read': false,
+            'createdAt': FieldValue.serverTimestamp(),
+            'createdBy': owner.uid,
           });
         },
       );

@@ -30,8 +30,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
   String paymentMethod = 'Cash on Pickup';
 
   bool loading = false;
+  DateTime? scheduledFor;
 
-  final String upiId = '6372892830-3@ybl';
+  String upiId = 'Owner से UPI ID लें';
 
   late Future<Map<String, dynamic>> membershipFuture;
 
@@ -41,6 +42,15 @@ class _CheckoutPageState extends State<CheckoutPage> {
   void initState() {
     super.initState();
     membershipFuture = getMembership();
+    loadPaymentSettings();
+  }
+
+  Future<void> loadPaymentSettings() async {
+    try {
+      final doc = await FirebaseFirestore.instance.collection('shop_config').doc('settings').get();
+      final saved = doc.data()?['upiId'];
+      if (saved is String && saved.trim().isNotEmpty && mounted) setState(() => upiId = saved.trim());
+    } catch (_) {}
   }
 
   Future<Map<String, dynamic>> getMembership() async {
@@ -116,6 +126,36 @@ class _CheckoutPageState extends State<CheckoutPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
+  }
+
+  Future<void> pickAdvanceOrder() async {
+    final now = DateTime.now();
+    final date = await showDatePicker(
+      context: context,
+      initialDate: scheduledFor ?? now,
+      firstDate: DateTime(now.year, now.month, now.day),
+      lastDate: now.add(const Duration(days: 30)),
+      helpText: 'Advance Order की तारीख चुनें',
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: scheduledFor != null
+          ? TimeOfDay.fromDateTime(scheduledFor!)
+          : const TimeOfDay(hour: 16, minute: 0),
+      helpText: 'दुकान का समय शाम 4 बजे से रात 8 बजे तक',
+    );
+    if (time == null || !mounted) return;
+    final selected = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    if (time.hour < 16 || time.hour > 20 || (time.hour == 20 && time.minute > 0)) {
+      showMessage('Advance Order का समय शाम 4:00 से रात 8:00 बजे के बीच रखें।');
+      return;
+    }
+    if (!selected.isAfter(now)) {
+      showMessage('Advance Order का समय भविष्य में होना चाहिए।');
+      return;
+    }
+    setState(() => scheduledFor = selected);
   }
 
   Future<void> confirmOrder() async {
@@ -206,13 +246,13 @@ class _CheckoutPageState extends State<CheckoutPage> {
 
       // दुकान की स्थिति जाँचें।
       final shopDoc = await firestore
-          .collection('settings')
-          .doc('shop_config')
+          .collection('shop_config')
+          .doc('settings')
           .get();
 
       final shopData = shopDoc.data();
 
-      if (shopData == null || shopData['shopOpen'] != true) {
+      if (shopData == null || (shopData['shopOpen'] != true && scheduledFor == null)) {
         throw Exception('SHOP_CLOSED');
       }
 
@@ -251,7 +291,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
         'address':
             orderType == 'Home Delivery' ? address : '',
         'orderType': orderType,
-        'orderTime': timeController.text.trim(),
+        'orderTime': scheduledFor == null ? timeController.text.trim() : '${scheduledFor!.day.toString().padLeft(2, '0')}/${scheduledFor!.month.toString().padLeft(2, '0')}/${scheduledFor!.year} ${scheduledFor!.hour.toString().padLeft(2, '0')}:${scheduledFor!.minute.toString().padLeft(2, '0')}',
+        'isAdvanceOrder': scheduledFor != null,
+        'scheduledFor': scheduledFor == null ? null : Timestamp.fromDate(scheduledFor!),
         'paymentMethod': paymentMethod,
         'paymentStatus': paymentStatus,
         'transactionId':
@@ -265,7 +307,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
         'deliveryCharge': deliveryCharge,
         'totalPrice': grandTotal,
         'grandTotal': grandTotal,
-        'status': 'NEW',
+        'status': 'PENDING_CONFIRMATION',
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -550,6 +592,20 @@ class _CheckoutPageState extends State<CheckoutPage> {
                   ),
                   const SizedBox(height: 12),
                 ],
+
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.event_available, color: Colors.deepOrange),
+                    title: Text(scheduledFor == null ? 'Advance Order (वैकल्पिक)' : 'Advance Order चुना गया'),
+                    subtitle: Text(scheduledFor == null
+                        ? 'भविष्य की तारीख और समय चुनें (शाम 4–8 बजे)'
+                        : '${scheduledFor!.day}/${scheduledFor!.month}/${scheduledFor!.year}  ${TimeOfDay.fromDateTime(scheduledFor!).format(context)}'),
+                    trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(onPressed: loading ? null : pickAdvanceOrder, icon: const Icon(Icons.calendar_month)),
+                      if (scheduledFor != null) IconButton(onPressed: loading ? null : () => setState(() => scheduledFor = null), icon: const Icon(Icons.close)),
+                    ]),
+                  ),
+                ),
 
                 TextField(
                   controller: timeController,

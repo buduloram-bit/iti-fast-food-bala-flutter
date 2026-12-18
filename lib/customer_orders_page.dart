@@ -13,8 +13,10 @@ class CustomerOrdersPage extends StatelessWidget {
 
   String statusText(String status) {
     switch (status.toUpperCase()) {
+      case 'PENDING_CONFIRMATION':
+        return 'Waiting for Owner Confirmation';
       case 'NEW':
-        return 'Order Received';
+        return 'Order Confirmed';
       case 'PREPARING':
         return 'Preparing';
       case 'READY':
@@ -30,6 +32,8 @@ class CustomerOrdersPage extends StatelessWidget {
 
   Color statusColor(String status) {
     switch (status.toUpperCase()) {
+      case 'PENDING_CONFIRMATION':
+        return Colors.orange;
       case 'NEW':
         return Colors.blue;
       case 'PREPARING':
