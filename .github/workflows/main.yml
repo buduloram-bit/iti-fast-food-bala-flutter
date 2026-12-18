@@ -55,7 +55,7 @@ jobs:
           s = settings.read_text()
           s = re.sub(
               r'id\("com.android.application"\)\s+version\s+"[^"]+"',
-              'id("com.android.application") version "8.9.1"',
+              ' id("com.android.application") version "9.1.1"'
               s
           )
           s = re.sub(
