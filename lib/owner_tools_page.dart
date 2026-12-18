@@ -3,31 +3,37 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import 'package:blue_thermal_printer/blue_thermal_printer.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:pos_universal_printer/blue_thermal_compat.dart' as bt;
 
 final _db = FirebaseFirestore.instance;
 bool printerReady = false;
+final bt.BlueThermalCompatPrinter _receiptPrinter = bt.BlueThermalCompatPrinter();
 Future<void> printOrderReceipt(Map<String, dynamic> data) async {
-  if (!printerReady) throw StateError('Printer connect नहीं है');
-  final p = BlueThermalPrinter.instance;
-  await p.printNewLine();
-  await p.printCustom('ITI FAST FOOD BALA', 3, 1);
-  await p.printCustom((data['orderNumber'] ?? 'ORDER').toString(), 2, 1);
-  await p.printCustom((data['customerName'] ?? 'Customer').toString(), 1, 0);
-  final raw = data['items'];
-  if (raw is List) {
-    for (final item in raw) {
-      if (item is Map) await p.printCustom('${item['name'] ?? 'Item'} x ${item['quantity'] ?? 1}', 1, 0);
+  if (!printerReady) return;
+  try {
+    final p = _receiptPrinter;
+    await p.printNewLine();
+    await p.printCustom('ITI FAST FOOD BALA', bt.Size.large, bt.Align.center, bold: true);
+    await p.printCustom((data['orderNumber'] ?? 'ORDER').toString(), bt.Size.medium, bt.Align.center);
+    await p.printCustom((data['customerName'] ?? 'Customer').toString(), bt.Size.small, bt.Align.left);
+    final raw = data['items'];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          await p.printCustom('${item['name'] ?? 'Item'} x ${item['quantity'] ?? 1}', bt.Size.small, bt.Align.left);
+        }
+      }
     }
+    await p.printCustom('Subtotal: Rs. ${data['foodSubtotal'] ?? 0}', bt.Size.small, bt.Align.left);
+    await p.printCustom('Discount: Rs. ${data['membershipDiscount'] ?? 0}', bt.Size.small, bt.Align.left);
+    await p.printCustom('Delivery: Rs. ${data['deliveryCharge'] ?? 0}', bt.Size.small, bt.Align.left);
+    await p.printCustom('TOTAL: Rs. ${data['grandTotal'] ?? data['totalPrice'] ?? 0}', bt.Size.medium, bt.Align.right, bold: true);
+    await p.printCustom('Payment: ${data['paymentMethod'] ?? '-'}', bt.Size.small, bt.Align.left);
+    await p.printNewLine();
+    await p.paperCut();
+  } catch (e) {
+    debugPrint('Thermal receipt print failed: $e');
   }
-  await p.printCustom('Subtotal: Rs. ${data['foodSubtotal'] ?? 0}', 1, 0);
-  await p.printCustom('Discount: Rs. ${data['membershipDiscount'] ?? 0}', 1, 0);
-  await p.printCustom('Delivery: Rs. ${data['deliveryCharge'] ?? 0}', 1, 0);
-  await p.printCustom('TOTAL: Rs. ${data['grandTotal'] ?? data['totalPrice'] ?? 0}', 2, 2);
-  await p.printCustom('Payment: ${data['paymentMethod'] ?? '-'}', 1, 0);
-  await p.printNewLine();
-  await p.paperCut();
 }
 
 class OwnerToolsPage extends StatelessWidget {
@@ -55,7 +61,7 @@ class _OfflineBillingPageState extends State<OfflineBillingPage> {
   final name=TextEditingController(); final phone=TextEditingController(); final note=TextEditingController(); final amount=TextEditingController(); final items=TextEditingController();
   final speech=stt.SpeechToText(); bool listening=false; String method='Cash';
   Future<void> listen() async { final ok=await speech.initialize(); if(!ok){_msg('इस फोन में Speech Recognition उपलब्ध नहीं है');return;} setState(()=>listening=true); speech.listen(localeId:'hi_IN', onResult:(r){setState(()=>items.text=r.recognizedWords);}); }
-  Future<void> save() async { final v=int.tryParse(amount.text.trim()); if(name.text.trim().isEmpty||items.text.trim().isEmpty||v==null||v<=0){_msg('ग्राहक, आइटम और सही कुल राशि भरें');return;} final uid=FirebaseAuth.instance.currentUser?.uid; await _db.collection('offline_bills').add({'customerName':name.text.trim(),'mobile':phone.text.trim(),'itemsText':items.text.trim(),'total':v,'paymentMethod':method,'note':note.text.trim(),'createdBy':uid,'createdAt':FieldValue.serverTimestamp(),'billType':'OFFLINE'}); if(method=='Udhaar'){await _db.collection('udhaar_entries').add({'customerName':name.text.trim(),'mobile':phone.text.trim(),'totalAmount':v,'paidAmount':0,'balance':v,'source':'offline_bill','createdAt':FieldValue.serverTimestamp(),'createdBy':uid});} if(printerReady){final p=BlueThermalPrinter.instance;await p.printNewLine();await p.printCustom('ITI FAST FOOD BALA',3,1);await p.printCustom('OFFLINE BILL',2,1);await p.printCustom(name.text.trim(),1,0);await p.printCustom(items.text.trim(),1,0);await p.printCustom('TOTAL: Rs. $v',2,2);await p.printCustom('Payment: $method',1,0);await p.printNewLine();await p.paperCut();} _msg(printerReady?'Bill सेव और प्रिंट हो गया':'Bill सेव हो गया; Printer connect नहीं है'); }
+  Future<void> save() async { final v=int.tryParse(amount.text.trim()); if(name.text.trim().isEmpty||items.text.trim().isEmpty||v==null||v<=0){_msg('ग्राहक, आइटम और सही कुल राशि भरें');return;} final uid=FirebaseAuth.instance.currentUser?.uid; await _db.collection('offline_bills').add({'customerName':name.text.trim(),'mobile':phone.text.trim(),'itemsText':items.text.trim(),'total':v,'paymentMethod':method,'note':note.text.trim(),'createdBy':uid,'createdAt':FieldValue.serverTimestamp(),'billType':'OFFLINE'}); if(method=='Udhaar'){await _db.collection('udhaar_entries').add({'customerName':name.text.trim(),'mobile':phone.text.trim(),'totalAmount':v,'paidAmount':0,'balance':v,'source':'offline_bill','createdAt':FieldValue.serverTimestamp(),'createdBy':uid});} if(printerReady){final p=_receiptPrinter;await p.printNewLine();await p.printCustom('ITI FAST FOOD BALA',bt.Size.large,bt.Align.center,bold:true);await p.printCustom('OFFLINE BILL',bt.Size.medium,bt.Align.center);await p.printCustom(name.text.trim(),bt.Size.small,bt.Align.left);await p.printCustom(items.text.trim(),bt.Size.small,bt.Align.left);await p.printCustom('TOTAL: Rs. $v',bt.Size.medium,bt.Align.right,bold:true);await p.printCustom('Payment: $method',bt.Size.small,bt.Align.left);await p.printNewLine();await p.paperCut();} _msg(printerReady?'Bill सेव और प्रिंट हो गया':'Bill सेव हो गया; Printer connect नहीं है'); }
   void _msg(String s)=>ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(s)));
   @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Offline / Voice Billing')),body:ListView(padding:const EdgeInsets.all(16),children:[_field(name,'Customer Name'),_field(phone,'Mobile Number',type:TextInputType.phone),TextField(controller:items,maxLines:4,decoration:const InputDecoration(labelText:'Items / Quantity / Details',border:OutlineInputBorder())),const SizedBox(height:8),OutlinedButton.icon(onPressed:listening?()=>speech.stop():listen,icon:Icon(listening?Icons.mic_off:Icons.mic),label:Text(listening?'Stop Voice':'बोलकर Items लिखें')), _field(amount,'Final Bill Amount',type:TextInputType.number),DropdownButtonFormField<String>(value:method,items:['Cash','UPI','Udhaar'].map((e)=>DropdownMenuItem(value:e,child:Text(e))).toList(),onChanged:(v)=>setState(()=>method=v??'Cash'),decoration:const InputDecoration(labelText:'Payment Method')), _field(note,'Note (optional)'),const SizedBox(height:12),FilledButton(onPressed:save,child:const Text('Save Offline Bill')),const SizedBox(height:12),const Text('Printer पहले connect होगा तो बिल Save होते ही 58mm receipt अपने आप print होगी।') ]));
 }
@@ -204,9 +210,120 @@ class _StaffAttendancePageState extends State<StaffAttendancePage> {
     ]));
 }
 
-class PrinterPage extends StatefulWidget { const PrinterPage({super.key}); @override State<PrinterPage> createState()=>_PrinterPageState(); }
-class _PrinterPageState extends State<PrinterPage>{final printer=BlueThermalPrinter.instance;List<BluetoothDevice> devices=[];BluetoothDevice? selected;bool connected=false;bool autoPrint=false;String status='Printer disconnected';@override void initState(){super.initState();_loadAutoPrint();}Future<void> _loadAutoPrint()async{try{final d=await _db.collection('shop_config').doc('settings').get();if(mounted)setState(()=>autoPrint=d.data()?['autoPrintNewOrders']==true);}catch(_){}}Future<void> _setAutoPrint(bool value)async{try{await _db.collection('shop_config').doc('settings').set({'autoPrintNewOrders':value,'autoPrintEnabledAt':value?FieldValue.serverTimestamp():null},SetOptions(merge:true));if(mounted)setState(()=>autoPrint=value);}catch(e){if(mounted)setState(()=>status='Auto Print setting save नहीं हुई: $e');}}Future<void> scan()async{try{await [Permission.bluetoothScan,Permission.bluetoothConnect].request();devices=await printer.getBondedDevices();setState((){});}catch(e){setState(()=>status='Bluetooth error: $e');}}Future<void> connect()async{if(selected==null)return;try{await printer.connect(selected!);setState(()=>connected=true);printerReady=true;setState(()=>status='Connected: ${selected!.name}');}catch(e){printerReady=false;setState(()=>status='Connect failed: $e');}}Future<void> test()async{if(!connected){setState(()=>status='पहले Printer connect करें');return;}await printer.printNewLine();await printer.printCustom('ITI FAST FOOD BALA',3,1);await printer.printCustom('Printer Test Successful',1,1);await printer.printNewLine();await printer.paperCut();setState(()=>status='Test receipt sent');}
- @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Bluetooth Printer')),body:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Text(status),SwitchListTile(title:const Text('New Verified Orders Auto Print'),subtitle:const Text('केवल setting ON करने के बाद आने वाले और verified online orders print होंगे'),value:autoPrint,onChanged:_setAutoPrint),const SizedBox(height:12),FilledButton(onPressed:scan,child:const Text('Find Paired Bluetooth Devices')),DropdownButton<BluetoothDevice>(isExpanded:true,value:selected,items:devices.map((d)=>DropdownMenuItem(value:d,child:Text('${d.name??'Printer'} (${d.address??''})'))).toList(),onChanged:(v)=>setState(()=>selected=v)),FilledButton(onPressed:connect,child:const Text('Connect Printer')),OutlinedButton(onPressed:test,child:const Text('Print Test Receipt')),const Text('पहले Android Bluetooth Settings में MPrinter MPT-II pair करें।'))]));}
+class PrinterPage extends StatefulWidget {
+  const PrinterPage({super.key});
+  @override
+  State<PrinterPage> createState() => _PrinterPageState();
+}
+
+class _PrinterPageState extends State<PrinterPage> {
+  final addressController = TextEditingController();
+  bool connected = false;
+  bool autoPrint = false;
+  bool busy = false;
+  String status = 'Printer disconnected';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAutoPrint();
+  }
+
+  @override
+  void dispose() {
+    addressController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadAutoPrint() async {
+    try {
+      final d = await _db.collection('shop_config').doc('settings').get();
+      if (mounted) setState(() => autoPrint = d.data()?['autoPrintNewOrders'] == true);
+    } catch (_) {}
+  }
+
+  Future<void> _setAutoPrint(bool value) async {
+    try {
+      await _db.collection('shop_config').doc('settings').set({
+        'autoPrintNewOrders': value,
+        'autoPrintEnabledAt': value ? FieldValue.serverTimestamp() : null,
+      }, SetOptions(merge: true));
+      if (mounted) setState(() => autoPrint = value);
+    } catch (e) {
+      if (mounted) setState(() => status = 'Auto Print setting save नहीं हुई: $e');
+    }
+  }
+
+  Future<void> connect() async {
+    final address = addressController.text.trim();
+    if (address.isEmpty) {
+      setState(() => status = 'Android Bluetooth Settings से Printer का MAC address भरें');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await _receiptPrinter.connectBluetooth(address);
+      printerReady = true;
+      if (mounted) setState(() { connected = true; status = 'Printer connected: $address'; });
+    } catch (e) {
+      printerReady = false;
+      if (mounted) setState(() { connected = false; status = 'Connect failed: $e'; });
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> test() async {
+    if (!connected || !printerReady) {
+      setState(() => status = 'पहले Printer connect करें');
+      return;
+    }
+    try {
+      await _receiptPrinter.printNewLine();
+      await _receiptPrinter.printCustom('ITI FAST FOOD BALA', bt.Size.large, bt.Align.center, bold: true);
+      await _receiptPrinter.printCustom('Printer Test Successful', bt.Size.small, bt.Align.center);
+      await _receiptPrinter.printNewLine();
+      await _receiptPrinter.paperCut();
+      if (mounted) setState(() => status = 'Test receipt sent');
+    } catch (e) {
+      if (mounted) setState(() => status = 'Print failed: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext c) => Scaffold(
+    appBar: AppBar(title: const Text('Bluetooth Printer')),
+    body: Padding(
+      padding: const EdgeInsets.all(16),
+      child: ListView(children: [
+        Text(status),
+        SwitchListTile(
+          title: const Text('New Verified Orders Auto Print'),
+          subtitle: const Text('केवल setting ON करने के बाद आने वाले और verified online orders print होंगे'),
+          value: autoPrint,
+          onChanged: _setAutoPrint,
+        ),
+        const SizedBox(height: 12),
+        const Text('पहले Android Bluetooth Settings में MPrinter MPT-II pair करें। Paired devices में Printer का MAC address देखें और नीचे भरें।'),
+        const SizedBox(height: 8),
+        TextField(
+          controller: addressController,
+          decoration: const InputDecoration(
+            labelText: 'Printer Bluetooth MAC Address',
+            hintText: 'उदाहरण: 00:11:22:33:44:55',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        FilledButton(
+          onPressed: busy ? null : connect,
+          child: Text(busy ? 'Connecting...' : 'Connect Printer'),
+        ),
+        OutlinedButton(onPressed: test, child: const Text('Print Test Receipt')),
+      ]),
+    ),
+  );
+}
 
 class FeedbackAdminPage extends StatelessWidget { const FeedbackAdminPage({super.key}); @override Widget build(BuildContext c)=>Scaffold(appBar:AppBar(title:const Text('Customer Feedback')),body:StreamBuilder(stream:_db.collection('customer_feedback').orderBy('createdAt',descending:true).snapshots(),builder:(c,s)=>!s.hasData?const Center(child:CircularProgressIndicator()):ListView(children:s.data!.docs.map((d){final x=d.data();return Card(child:ListTile(title:Text('${x['customerName']??'Customer'} • ${x['rating']??'-'}★'),subtitle:Text(x['message']??'')));}).toList())));}
 

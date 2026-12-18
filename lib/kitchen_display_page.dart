@@ -39,13 +39,13 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
   bool _isSpeaking = false;
   bool _isLeaving = false;
 
-  Map<String, dynamic> _safeData(
-    Map<String, dynamic>? data,
-  ) {
-    return data ?? <String, dynamic>{};
+  Map<String, dynamic> _safeData(Object? data) {
+    if (data is Map<String, dynamic>) return data;
+    if (data is Map) return Map<String, dynamic>.from(data);
+    return <String, dynamic>{};
   }
 
-  bool _isOnlinePayment(Map<String, dynamic>? data) {
+  bool _isOnlinePayment(Object? data) {
     final method = (_safeData(data)['paymentMethod'] ?? '')
         .toString()
         .toLowerCase();
@@ -54,7 +54,7 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
         method.contains('online');
   }
 
-  bool _isEligibleForKitchen(Map<String, dynamic>? data) {
+  bool _isEligibleForKitchen(Object? data) {
     final safeData = _safeData(data);
 
     // Customer-submitted orders stay out of Kitchen until Owner confirms them.
@@ -80,7 +80,7 @@ class _KitchenDisplayPageState extends State<KitchenDisplayPage>
         status == 'COMPLETED';
   }
 
-  String _getStatus(Map<String, dynamic>? data) {
+  String _getStatus(Object? data) {
     return (_safeData(data)['status'] ?? 'NEW')
         .toString()
         .toUpperCase();

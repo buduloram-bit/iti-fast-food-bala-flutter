@@ -600,7 +600,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                     subtitle: Text(scheduledFor == null
                         ? 'भविष्य की तारीख और समय चुनें (शाम 4–8 बजे)'
                         : '${scheduledFor!.day}/${scheduledFor!.month}/${scheduledFor!.year}  ${TimeOfDay.fromDateTime(scheduledFor!).format(context)}'),
-                    trailing: Wrap(mainAxisSize: MainAxisSize.min, children: [
+                    trailing: Wrap(spacing: 0, children: [
                       IconButton(onPressed: loading ? null : pickAdvanceOrder, icon: const Icon(Icons.calendar_month)),
                       if (scheduledFor != null) IconButton(onPressed: loading ? null : () => setState(() => scheduledFor = null), icon: const Icon(Icons.close)),
                     ]),
