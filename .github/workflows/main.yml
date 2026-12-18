@@ -30,8 +30,15 @@ jobs:
         run: |
           mkdir -p android
           touch android/gradle.properties
+
           echo "android.useAndroidX=true" >> android/gradle.properties
           echo "android.enableJetifier=true" >> android/gradle.properties
+
+          # Old Android plugin compatibility for AGP 9
+          echo "android.newDsl=false" >> android/gradle.properties
+          echo "android.builtInKotlin=false" >> android/gradle.properties
+
+          cat android/gradle.properties
 
       - name: Add Firebase configuration
         run: |
@@ -43,7 +50,6 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           settings = Path("android/settings.gradle.kts")
           app = Path("android/app/build.gradle.kts")
@@ -52,16 +58,6 @@ jobs:
               raise SystemExit("Android Gradle files missing")
 
           s = settings.read_text()
-          s = re.sub(
-              r'id\("com.android.application"\)\s+version\s+"[^"]+"',
-              'id("com.android.application") version "9.1.1"',
-              s
-          )
-          s = re.sub(
-              r'id\("org.jetbrains.kotlin.android"\)\s+version\s+"[^"]+"',
-              'id("org.jetbrains.kotlin.android") version "2.1.20"',
-              s
-          )
 
           if "com.google.gms.google-services" not in s:
               s = s.replace(
@@ -73,12 +69,14 @@ jobs:
           settings.write_text(s)
 
           a = app.read_text()
+
           if "com.google.gms.google-services" not in a:
               a = a.replace(
                   "plugins {",
                   'plugins {\n    id("com.google.gms.google-services")',
                   1
               )
+
           app.write_text(a)
           PY
 
@@ -97,7 +95,7 @@ jobs:
           import re
 
           files = glob.glob(
-              str(Path.home() / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts")
+              str(Path.home()) / ".pub-cache/hosted/pub.dev/pos_universal_printer_android-*/android/build.gradle.kts"
           )
 
           if not files:
